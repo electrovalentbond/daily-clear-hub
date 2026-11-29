@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -62,6 +63,14 @@ def discover_pcr(game: GameConfig, tools_root: Path) -> GameConfig | None:
         return game
 
     project = (tools_root / "pcr-script").resolve()
+    receipt = tools_root / "pcr-automas" / "local.json"
+    if receipt.is_file():
+        try:
+            source = Path(json.loads(receipt.read_text(encoding="utf-8-sig"))["pcr_root"]).resolve()
+            if source.is_relative_to(tools_root.resolve()) and (source / "daily_task.py").is_file():
+                project = source
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
     if not (project / "daily_task.py").is_file():
         project = project / f"pcr-script-{PCR_SOURCE_REVISION}"
     python = project / ".venv" / "Scripts" / "python.exe"

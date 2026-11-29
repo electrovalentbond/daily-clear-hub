@@ -5,6 +5,7 @@
 - [Windows 一次安装与运行手册](docs/windows.md)
 - [NIKKE 国际服、学园偶像大师和 Dot Abyss 配置](docs/new-mfw-games.md)
 - [上游项目更新时间](#上游项目更新时间)与[更新操作](#上游更新后怎么操作)
+- [在 AUTO-MAS 检查和更新组件](docs/windows.md#在-auto-mas-检查和更新组件)
 - [七款游戏的实现评估与源码依据](docs/implementation-review.md)
 - [内置流程的模板采集说明](assets/README.md)
 
@@ -130,6 +131,8 @@
 </details>
 
 ## 上游更新后怎么操作
+
+Hub 可以在 AUTO-MAS 中注册「更新情况」和「开始更新」。检查任务读取已有托管的版本，更新任务按你勾选的项目和下载代理执行。[组件维护配置](docs/windows.md#在-auto-mas-检查和更新组件)
 
 Git 提交只表示上游源码有变化。日常运行正常时，可以继续用当前版本。在 AUTO-MAS v5.8.0 的「设置 → 关于 → 更新配置」，可以开启「启动时尝试更新后端」，也可以手动点「检查更新」。同一版本分支的后端补丁准备好后，重启应用即可生效。AUTO-MAS 本体跨版本更新通过应用的更新提示或新版安装包完成。[AUTO-MAS 更新说明](https://doc.auto-mas.top/docs/user-guide#第一次启动) · [v5.8.0 更新界面](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/frontend/src/views/setting/UpdateSettingsSection.vue#L78-L95)
 

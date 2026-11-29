@@ -8,7 +8,9 @@ param(
     [string]$ToolsRoot = (Join-Path $env:USERPROFILE 'Games\DailyAutomation'),
     [ValidateRange(1, 65535)]
     [int]$AutoMasPort = $(if ($env:AUTO_MAS_HTTP_PORT) { $env:AUTO_MAS_HTTP_PORT } else { 36163 }),
-    [switch]$WithUu
+    [switch]$WithUu,
+    [switch]$MaintenanceOnly,
+    [string]$ResultFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +18,7 @@ $HubRoot = Split-Path -Parent $PSScriptRoot
 $ToolsRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ToolsRoot)
 $Downloads = Join-Path $ToolsRoot 'Downloads'
 $UuGames = @('nikke', 'gakumas', 'dotabyss')
+$InstallResults = @{}
 if ($WithUu -and -not $PSBoundParameters.ContainsKey('Games')) { $Games = $UuGames }
 $Games = @($Games | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
 if ($WithUu -and -not ($Games | Where-Object { $_ -in $UuGames })) {
@@ -155,8 +158,10 @@ function Install-ArchiveRelease([hashtable]$Release) {
     return $Entry
 }
 
-$PcrRevision = 'd1eb2120599a5bc42ce934657f7788e1a8f0bfc3'
-$DotAbyssRevision = '8ec90d7b900b9feaaac35cd78498e928e2e2a067'
+$LegacyPcrRevision = 'd1eb2120599a5bc42ce934657f7788e1a8f0bfc3'
+$PcrRevision = $LegacyPcrRevision
+$LegacyDotAbyssRevision = '8ec90d7b900b9feaaac35cd78498e928e2e2a067'
+$DotAbyssRevision = $LegacyDotAbyssRevision
 $Releases = @{
     automas = @{
         Folder = 'AUTO-MAS-v5.8.0'
@@ -183,7 +188,7 @@ $Releases = @{
         Sha256 = 'c83607cf8966db4b440e1e1d4f38fad47099b1977cf41f7381ba85857779ce57'
     }
     pcr = @{
-        Folder = 'pcr-script'
+        Folder = if ($PcrRevision -eq $LegacyPcrRevision) { 'pcr-script' } else { "pcr-script-$($PcrRevision.Substring(0, 7))" }
         Entry = 'daily_task.py'
         Url = "https://github.com/Gibberer/pcr-script/archive/$PcrRevision.zip"
         Sha256 = '12847c8dc80f99a3038d15cd1bc87e600f07c1454f9c28a4f2761774c3a18c16'
@@ -213,7 +218,7 @@ $Releases = @{
         Sha256 = '0a622954a9bfb6becefa573c794193b03b70368c858ca17582dae3f3d598d29b'
     }
     dotabyss = @{
-        Folder = 'MaaDotAbyss-v0.2.0'
+        Folder = if ($DotAbyssRevision -eq $LegacyDotAbyssRevision) { 'MaaDotAbyss-v0.2.0' } else { "MaaDotAbyss-$($DotAbyssRevision.Substring(0, 7))" }
         Entry = 'run_gui.py'
         Url = "https://github.com/Azure-Sora/MaaDotAbyss/archive/$DotAbyssRevision.zip"
         Sha256 = 'b511f075c4f4a972e3d90a259755b4acd77d2bf7f96e5fde1e421a58d71c6262'
@@ -256,12 +261,13 @@ function Prepare-Pcr {
     foreach ($Item in @('agent.py', 'requirements.txt', 'interface.json', 'resource')) {
         Copy-Item -LiteralPath (Join-Path $AdapterSource $Item) -Destination $Adapter -Recurse -Force
     }
-    $AdapterConfig = @{ hub_root = $HubRoot; pcr_root = $Project } | ConvertTo-Json
+    $AdapterConfig = @{ hub_root = $HubRoot; pcr_root = $Project; pcr_revision = $PcrRevision } | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $Adapter 'local.json'), $AdapterConfig, [Text.UTF8Encoding]::new($false))
 
     Write-Host "pcr project: $Project"
     Write-Host "pcr Python: $Python"
     Write-Host "pcr AUTO-MAS project: $Adapter"
+    $InstallResults.pcr = @{ source = $Adapter }
 }
 
 function Install-UuRuntime {
@@ -294,11 +300,34 @@ function Prepare-Nkas {
         Copy-Item -LiteralPath (Join-Path $AdapterSource $Item) -Destination $Adapter -Force
     }
     $LocalFile = Join-Path $Adapter 'local.json'
-    [IO.File]::WriteAllText($LocalFile, (@{ nkas_root = $Project } | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
     $Settings = Join-Path $Adapter 'nikke.json'
     if (-not (Test-Path -LiteralPath $Settings -PathType Leaf)) {
         $DefaultSettings = @{ profile = 'nkas'; uu = @{ game = ''; region = ''; exe = '' } } | ConvertTo-Json
         [IO.File]::WriteAllText($Settings, $DefaultSettings, [Text.UTF8Encoding]::new($false))
+    }
+    if (Test-Path -LiteralPath $LocalFile -PathType Leaf) {
+        $Previous = (Get-Content -LiteralPath $LocalFile -Raw -Encoding UTF8 | ConvertFrom-Json).nkas_root
+        if ($Previous -and $Previous -ine $Project) {
+            $Profile = (Get-Content -LiteralPath $Settings -Raw -Encoding UTF8 | ConvertFrom-Json).profile
+            if (-not $Profile) { $Profile = 'nkas' }
+            if ($Profile -notmatch '^[^\x00-\x1f<>:"/\\|?*.]{1,64}$' -or $Profile -match '^template') {
+                throw 'Cannot migrate an invalid NKAS profile name. Check nikke.json.'
+            }
+            $OldProfile = Join-Path $Previous "config\$Profile.json"
+            $NewProfile = Join-Path $Project "config\$Profile.json"
+            if ((Test-Path -LiteralPath $OldProfile -PathType Leaf) -and
+                -not (Test-Path -LiteralPath $NewProfile -PathType Leaf)) {
+                [IO.Directory]::CreateDirectory((Split-Path -Parent $NewProfile)) | Out-Null
+                Copy-Item -LiteralPath $OldProfile -Destination $NewProfile
+            }
+        }
+    }
+    $LocalTemp = "$LocalFile.tmp"
+    [IO.File]::WriteAllText($LocalTemp, (@{ nkas_root = $Project } | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    if (Test-Path -LiteralPath $LocalFile -PathType Leaf) {
+        [IO.File]::Replace($LocalTemp, $LocalFile, [NullString]::Value)
+    } else {
+        [IO.File]::Move($LocalTemp, $LocalFile)
     }
     $ExampleLog = Join-Path $Logs 'run-20000101-000000-000000.log'
     if (-not (Test-Path -LiteralPath $ExampleLog -PathType Leaf)) {
@@ -309,6 +338,7 @@ function Prepare-Nkas {
     Write-Host "nikke AUTO-MAS adapter: $Adapter"
     Write-Host "nikke adapter Python: $Python"
     Write-Host "nikke adapter settings: $Settings"
+    $InstallResults.nikke = @{ source = $Adapter }
 }
 
 function Register-Nkas([string]$MasExe) {
@@ -364,6 +394,7 @@ function Install-UuProject([string]$Game, [string]$Interface, [string]$Folder) {
     if ($Game -eq 'gakumas') { Add-GakumasShutdown $TargetInterface }
     [IO.File]::WriteAllText($Marker, $Fingerprint)
     Write-Host ("${Game} UU AUTO-MAS project: " + $Target)
+    $InstallResults[$Game]['uu'] = $Target
 }
 
 function Add-DmmLaunch([string]$Game, [string]$Interface) {
@@ -391,7 +422,7 @@ function Prepare-DotAbyss {
     foreach ($Item in @('agent.py', 'job.py', 'requirements.txt', 'interface.json', 'resource')) {
         Copy-Item -LiteralPath (Join-Path $AdapterSource $Item) -Destination $Adapter -Recurse -Force
     }
-    $AdapterConfig = @{ hub_root = $HubRoot; dotabyss_root = $Project } | ConvertTo-Json
+    $AdapterConfig = @{ hub_root = $HubRoot; dotabyss_root = $Project; dotabyss_revision = $DotAbyssRevision } | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $Adapter 'local.json'), $AdapterConfig, [Text.UTF8Encoding]::new($false))
     $Interface = Join-Path $Adapter 'interface.json'
     Add-DmmLaunch 'dotabyss' $Interface
@@ -399,6 +430,7 @@ function Prepare-DotAbyss {
     Write-Host "dotabyss project: $Project"
     Write-Host "dotabyss Python: $Python"
     Write-Host "dotabyss AUTO-MAS project: $Adapter"
+    $InstallResults.dotabyss = @{ source = $Adapter }
     if ($WithUu) { Install-UuProject 'dotabyss' $Interface 'dotabyss-automas' }
 }
 
@@ -412,6 +444,16 @@ try {
     $HubPython = Get-ProjectPython $HubRoot
     Invoke-CheckedNative $HubPython @('-m', 'pip', 'install', '--disable-pip-version-check', 'PyYAML==6.0.3')
     Write-Host "Hub Python: $HubPython"
+
+    if ($MaintenanceOnly) {
+        Push-Location $HubRoot
+        try {
+            Invoke-CheckedNative $HubPython @('-m', 'scripts.register_maintenance', '--tools-root', $ToolsRoot, '--automas-port', [string]$AutoMasPort)
+        } finally {
+            Pop-Location
+        }
+        return
+    }
 
     $MasExe = Install-ArchiveRelease $Releases.automas
     Write-Host "AUTO-MAS: $MasExe"
@@ -434,12 +476,16 @@ try {
                     Add-DmmLaunch $Game $Entry
                     Add-GakumasShutdown $Entry
                 }
+                $InstallResults[$Game] = @{ source = (Split-Path -Parent $Entry) }
                 Write-Host ("${Game}: " + (Split-Path -Parent $Entry))
                 if ($WithUu -and $Game -in $UuGames) { Install-UuProject $Game $Entry $Releases[$Game].Folder }
             }
         }
     }
     if ('nikke' -in $Games) { Register-Nkas $MasExe }
+    if ($ResultFile) {
+        [IO.File]::WriteAllText($ResultFile, ($InstallResults | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    }
 } finally {
     $SetupLock.Dispose()
 }

@@ -97,6 +97,26 @@ NIKKE、学园偶像大师和 Dot Abyss 都可在运行前切换网易 UU。[安
 
 需要每天定时执行时，把队列的「定时运行」设为「是」，在「定时列表 → 添加定时」设置执行周期和时间，并把该行设为「启用」。AUTO-MAS 需保持运行，桌面类任务需要可用的 Windows 桌面。[AUTO-MAS 队列说明](https://doc.auto-mas.top/docs/task-scheduler.html) · [调度中心启动按钮](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/frontend/src/views/scheduler/SchedulerTaskControl.vue#L140-L164)
 
+## 在 AUTO-MAS 检查和更新组件
+
+打开已经安装的 AUTO-MAS v5.8.0，等待初始化完成。在 Windows 的 Hub 仓库目录运行以下命令注册两个维护任务。自定义过 `-ToolsRoot` 或 `-AutoMasPort` 时沿用原值。
+
+```powershell
+git pull --ff-only
+& .\scripts\setup-windows.ps1 -MaintenanceOnly
+```
+
+1. 在「调度中心」选 **更新情况** 并开始执行。任务按现有托管检查项目版本，在当前运行的日志和历史记录里列出本机版本、上游版本和更新入口。需要定期查看时，可以把这项加到维护队列。
+2. 在「托管管理 → 开始更新 → 本机维护」点「通用配置」。在浏览器勾选要更新的项目，可填写代理地址，例如 `http://127.0.0.1:7890`。先点网页的「保存配置」，再回 AUTO-MAS 点「保存配置」结束配置会话。默认项目列表为空。
+3. 停止正在运行的相关托管，退出 BetterGI 本体，然后在「调度中心」单独运行 **开始更新**，或将它加到维护队列。各项目会依次执行，结果可以在历史记录查阅。
+
+代理留空时沿用 AUTO-MAS 原有的更新代理。Hub 自己的下载在 AUTO-MAS 代理也为空时沿用当前进程的代理环境。填写覆盖地址后，开始更新会使用它进行 Hub 下载、Git 拉取和 BetterGI 下载，也会保存到所选原版 MFW 托管的更新代理或星铁专项使用的 AUTO-MAS 全局代理。若要让原生更新回到直连，在对应的 AUTO-MAS 更新设置中清空地址。使用本机代理时，确认代理客户端已启动且端口是 HTTP 或混合代理端口。
+
+- **原版 MFW 托管、三月七和 SRA** 使用 AUTO-MAS 已配置的更新源和通道。原版终末地按「MFW 脚本」导入时也走这条路径。[MFW 项目更新](https://doc.auto-mas.top/docs/script-guide/maafw.html#项目更新) · [星铁程序更新接口](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/HSR/api.py#L128-L145)
+- **BetterGI** 下载和校验 GitHub 正式版安装器，在原目录内升级。任务会在结束后读取 `BetterGI.exe` 的实际版本。[BetterGI 原生安装方式](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/BetterGI/tools/program_update.py#L243-L277)
+- **公主连结、崩坏学园 2、NIKKE、学园偶像大师和 Dot Abyss 的 Hub 版本** 先快进拉取当前 Hub 仓库的 `main`，再安装 Hub 已适配的版本。MFW 项目会同步到原托管，保留账号和队列。上游领先于 Hub 锁定版本时，检查日志会报告上游变化，安装按 Hub 的兼容版本执行。[来源目录同步](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/api_service/embedded.py#L394-L518)
+- **绝区零一条龙、MaaEnd 专项托管、其他自行维护来源目录的项目** 在此任务中显示检查结果。绝区零通过一条龙安装器更新代码，MaaEnd 专项可开启「MaaEnd 程序更新 → 接管更新」，自行维护的来源目录更新后可在对应托管点「立即同步」。[一条龙启动器更新流程](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/v2.6.1/src/one_dragon/launcher/runtime_launcher.py#L118-L133) · [MaaEnd 专项更新](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaEnd/manager.py#L292-L352)
+
 ## 可选的 Hub 命令行调度
 
 如果要用 PowerShell 启动任务，Hub 仍提供命令行入口。使用这个入口时，让 AUTO-MAS 中的队列保持手动并停止其他正在运行的队列，避免两个调度同时操作客户端。工具装在自定义目录时，在 Hub 子命令上加 `--tools-root <原安装目录>`。
