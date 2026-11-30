@@ -100,6 +100,10 @@ def main(argv: list[str] | None = None) -> None:
             # This process runs a single task from the pinned pcr-script.
             # Keep its submission, resource checks and completion verification.
             task_class.restore_counter = restore_schedule_counter
+        elif task == "campaign_clean":
+            from core.pcr_campaign_story import install_campaign_compatibility
+
+            install_campaign_compatibility()
 
         extra = config.get("Extra")
         serial = extra.get("adb_serial") if isinstance(extra, dict) else None
