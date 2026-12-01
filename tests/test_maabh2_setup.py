@@ -4,14 +4,18 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from scripts.maabh2_settlement import SETTLEMENT_OVERRIDES
 from scripts.patch_maabh2 import patch_project
 
 
-KNOWN_POPUPS = [
+MONTH_CARD = "Hub_清弹窗_领取月卡"
+BATTLE_RESULTS = "Hub_清弹窗_关闭遗留战斗结算"
+PREVIOUS_KNOWN_POPUPS = [
     "Hub_清弹窗_关闭公告",
     "Hub_清弹窗_关闭祈愿宣传",
     "Hub_清弹窗_领取每日签到",
 ]
+KNOWN_POPUPS = [MONTH_CARD, BATTLE_RESULTS, *PREVIOUS_KNOWN_POPUPS]
 HOME_MARKER = "检测主界面_标志"
 WISH_RETURN = "Hub_清弹窗_退出祈愿"
 WISH_BACK = "Hub_清弹窗_祈愿系统返回"
@@ -28,11 +32,12 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.interface = Path(self.enterContext(TemporaryDirectory())) / "interface.json"
         self.popup = {"name": "3. 清理弹窗", "entry": "清理弹窗_入口", "default_check": True}
         self.daily = {"name": "10. 每日每周任务奖励领取", "entry": "每日_开始"}
+        self.battle = {"name": "5. 日常活动清体力", "entry": "关卡选择链_开始", "option": ["战斗次数"]}
         self.login = {"name": "11. 进入游戏（国服/腾讯服/测试服）", "entry": LOGIN_START}
         self.server_select = {"name": "2. 进入游戏（自选服务器）", "entry": "进入游戏_开始"}
         self.project = {
             "name": "MaaBh2", "version": "0.3.6",
-            "task": [self.popup, self.daily, self.login, self.server_select],
+            "task": [self.popup, self.daily, self.login, self.server_select, self.battle],
         }
 
     def write_interface(self):
@@ -44,7 +49,11 @@ class MaaBh2SetupTests(unittest.TestCase):
 
         self.assertTrue(patch_project(self.interface))
         updated = json.loads(self.interface.read_text(encoding="utf-8"))
-        self.assertEqual(updated["task"][1], self.daily)
+        self.assertEqual(updated["task"][1]["pipeline_override"], SETTLEMENT_OVERRIDES[self.daily["entry"]])
+        self.assertEqual(updated["task"][4], {
+            **self.battle,
+            "pipeline_override": SETTLEMENT_OVERRIDES[self.battle["entry"]],
+        })
         overrides = updated["task"][0].pop("pipeline_override")
         unchanged_fields = {key: value for key, value in self.popup.items() if key != "pipeline_override"}
         self.assertEqual(updated["task"][0], unchanged_fields)
@@ -66,7 +75,7 @@ class MaaBh2SetupTests(unittest.TestCase):
                 self.assertEqual(node["next"], ["清弹窗"])
                 self.assertGreater(node["max_hit"], 0)
 
-        notice, wish, sign_in = (overrides[name]["recognition"] for name in KNOWN_POPUPS)
+        notice, wish, sign_in = (overrides[name]["recognition"] for name in PREVIOUS_KNOWN_POPUPS)
         for recognition, template in ((notice, "popup_x/关闭.png"), (wish, "popup_x/关闭2.png")):
             self.assertEqual(recognition["type"], "TemplateMatch")
             self.assertEqual(recognition["param"]["template"], [template])
@@ -81,11 +90,20 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.assertNotEqual(title["roi"], button["roi"])
         self.assertEqual(sign_in_params["box_index"], 1)
 
+        monthly = overrides[MONTH_CARD]["recognition"]
+        self.assertEqual(monthly["type"], "And")
+        claim, remaining = monthly["param"]["all_of"]
+        self.assertEqual(monthly["param"]["box_index"], 0)
+        self.assertRegex("点击领取月卡奖励", claim["expected"][0])
+        self.assertNotRegex("点击领取奖励", claim["expected"][0])
+        self.assertRegex("月卡礼包剩余：12天", remaining["expected"][0])
+        self.assertNotEqual(claim["roi"], remaining["roi"])
+
     def test_wish_recovery_targets_the_return_button_and_rescans_for_home(self):
         self.write_interface()
         self.assertTrue(patch_project(self.interface))
         overrides = json.loads(self.interface.read_text(encoding="utf-8"))["task"][0]["pipeline_override"]
-        promo = overrides[KNOWN_POPUPS[1]]
+        promo = overrides[PREVIOUS_KNOWN_POPUPS[1]]
         self.assertEqual(promo["action"]["param"]["target_offset"], [22, 18, -49, -45])
 
         exit_node = overrides[WISH_RETURN]
@@ -126,8 +144,7 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.write_interface()
         self.assertTrue(patch_project(self.interface))
 
-        popup_task, daily, login_task, server_select = json.loads(self.interface.read_text(encoding="utf-8"))["task"]
-        self.assertEqual(daily, self.daily)
+        popup_task, _, login_task, server_select, _ = json.loads(self.interface.read_text(encoding="utf-8"))["task"]
         self.assertEqual(server_select, self.server_select)
         overrides = login_task["pipeline_override"]
         self.assertEqual(overrides[LOGIN_START]["pre_delay"], 500)
@@ -173,18 +190,18 @@ class MaaBh2SetupTests(unittest.TestCase):
 
     def test_upgrades_previously_patched_project_without_discarding_custom_fields(self):
         self.popup["pipeline_override"] = {
-            KNOWN_POPUPS[1]: {
+            PREVIOUS_KNOWN_POPUPS[1]: {
                 "action": {"type": "Click", "param": {"target_offset": [18, 16, -36, -32]}},
                 "focus": {"Node.PipelineNode.Succeeded": "已关闭崩坏学园 2 祈愿宣传"},
             },
             "清弹窗": {
                 "timeout": 20000,
-                "next": [*KNOWN_POPUPS, "关掉x", "领取", "清弹窗_点领取奖励", "生日弹窗", HOME_MARKER],
+                "next": [*PREVIOUS_KNOWN_POPUPS, "关掉x", "领取", "清弹窗_点领取奖励", "生日弹窗", HOME_MARKER],
                 "on_error": [HOME_MARKER, "首页"],
             },
-            "检测主界面": {"next": [*KNOWN_POPUPS, HOME_MARKER]},
+            "检测主界面": {"next": [*PREVIOUS_KNOWN_POPUPS, HOME_MARKER]},
             "检测主界面_终": {
-                "next": [*KNOWN_POPUPS, HOME_MARKER],
+                "next": [*PREVIOUS_KNOWN_POPUPS, HOME_MARKER],
                 "on_error": [HOME_MARKER, "拉回主界面"],
                 "pre_delay": 2500,
             },
@@ -198,14 +215,37 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.assertEqual(overrides["领取"]["max_hit"], 2)
         self.assertEqual(overrides["清弹窗"]["timeout"], 20000)
         self.assertEqual(overrides["清弹窗"]["on_error"], [HOME_MARKER, "首页"])
-        self.assertEqual(overrides["清弹窗"]["next"][:5], [*KNOWN_POPUPS, WISH_RETURN, WISH_BACK])
-        self.assertEqual(overrides[KNOWN_POPUPS[1]]["action"]["param"]["target_offset"], [22, 18, -49, -45])
+        self.assertEqual(overrides["清弹窗"]["next"][:len(KNOWN_POPUPS) + 2], [*KNOWN_POPUPS, WISH_RETURN, WISH_BACK])
+        self.assertEqual(overrides[PREVIOUS_KNOWN_POPUPS[1]]["action"]["param"]["target_offset"], [22, 18, -49, -45])
         self.assertEqual(overrides["检测主界面_终"]["pre_delay"], 2500)
         self.assertEqual(overrides["检测主界面_终"]["on_error"], [HOME_MARKER, "首页"])
         self.assertIn(POPUP_HANDOFF, updated["task"][2]["pipeline_override"])
         before = self.interface.read_bytes()
         self.assertFalse(patch_project(self.interface))
         self.assertEqual(self.interface.read_bytes(), before)
+
+    def test_upgrades_the_previous_popup_and_login_handoff_together(self):
+        self.write_interface()
+        patch_project(self.interface)
+        installed = json.loads(self.interface.read_text(encoding="utf-8"))
+        popup, _, login, _, _ = installed["task"]
+        for node in ("清弹窗", "检测主界面", "检测主界面_终"):
+            for added_overlay in (MONTH_CARD, BATTLE_RESULTS):
+                popup["pipeline_override"][node]["next"].remove(added_overlay)
+        for added_overlay in (MONTH_CARD, BATTLE_RESULTS):
+            popup["pipeline_override"].pop(added_overlay)
+        handoff = login["pipeline_override"][POPUP_HANDOFF]
+        del handoff["recognition"]["param"]["any_of"][1:3]
+        self.interface.write_text(json.dumps(installed, ensure_ascii=False), encoding="utf-8")
+
+        self.assertTrue(patch_project(self.interface))
+        installed = json.loads(self.interface.read_text(encoding="utf-8"))
+        popup, _, login, _, _ = installed["task"]
+        claim = popup["pipeline_override"][MONTH_CARD]
+        self.assertEqual(popup["pipeline_override"]["清弹窗"]["next"][0], MONTH_CARD)
+        self.assertEqual(login["pipeline_override"][POPUP_HANDOFF]["recognition"]["param"]["any_of"][1],
+                         {"recognition": claim["recognition"]})
+        self.assertFalse(patch_project(self.interface))
 
     def test_migrates_existing_login_routes_to_include_title_prompt(self):
         self.login["pipeline_override"] = {

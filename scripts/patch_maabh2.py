@@ -5,6 +5,11 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+if __package__:
+    from .maabh2_settlement import CONFIRM_SETTLEMENT, SETTLEMENT_OVERRIDES
+else:
+    from maabh2_settlement import CONFIRM_SETTLEMENT, SETTLEMENT_OVERRIDES
+
 
 POPUP_ENTRY = "清理弹窗_入口"
 LOGIN_ENTRY = "国服进入游戏_开始"
@@ -17,9 +22,12 @@ HOME_MARKER = "检测主界面_标志"
 NOTICE = "Hub_清弹窗_关闭公告"
 WISH = "Hub_清弹窗_关闭祈愿宣传"
 SIGN_IN = "Hub_清弹窗_领取每日签到"
+MONTH_CARD = "Hub_清弹窗_领取月卡"
+BATTLE_RESULTS = "Hub_清弹窗_关闭遗留战斗结算"
 WISH_RETURN = "Hub_清弹窗_退出祈愿"
 WISH_BACK = "Hub_清弹窗_祈愿系统返回"
-KNOWN_POPUPS = [NOTICE, WISH, SIGN_IN]
+PREVIOUS_KNOWN_POPUPS = [NOTICE, WISH, SIGN_IN]
+KNOWN_POPUPS = [MONTH_CARD, BATTLE_RESULTS, *PREVIOUS_KNOWN_POPUPS]
 WISH_NAVIGATION = [WISH_RETURN, WISH_BACK]
 HOME_NAVIGATION = [HOME_MARKER, "首页"]
 HOME_SCAN = [*KNOWN_POPUPS, *WISH_NAVIGATION, *HOME_NAVIGATION]
@@ -60,6 +68,30 @@ def popup_click(recognition: str, params: dict, target_offset: list[int], messag
 
 
 POPUP_OVERRIDES = {
+    MONTH_CARD: popup_click(
+        "And",
+        {
+            "all_of": [
+                {
+                    "recognition": "OCR",
+                    "roi": [490, 545, 300, 57],
+                    "expected": [r"^点\s*击\s*领\s*取\s*月\s*卡\s*奖\s*励$"],
+                },
+                {
+                    "recognition": "OCR",
+                    "roi": [490, 614, 300, 61],
+                    "expected": [r"^月\s*卡\s*礼\s*包\s*剩\s*余"],
+                },
+            ],
+            "box_index": 0,
+        },
+        [0, 0, 0, 0],
+        "已点击领取崩坏学园 2 月卡奖励",
+    ),
+    BATTLE_RESULTS: popup_click(
+        CONFIRM_SETTLEMENT["type"], CONFIRM_SETTLEMENT["param"],
+        [0, 0, 0, 0], "已点击遗留战斗结算的确定",
+    ),
     NOTICE: popup_click(
         "TemplateMatch",
         {"template": ["popup_x/关闭.png"], "roi": [1110, 35, 115, 85], "threshold": 0.88},
@@ -158,13 +190,30 @@ PREVIOUS_POPUP_OVERRIDES = {
         "action": {"type": "Click", "param": {"target_offset": [18, 16, -36, -32]}},
         "focus": {"Node.PipelineNode.Succeeded": "已关闭崩坏学园 2 祈愿宣传"},
     },
-    "清弹窗": {"next": [*KNOWN_POPUPS, *STANDARD_POPUPS, HOME_MARKER]},
-    "检测主界面": {"next": [*KNOWN_POPUPS, HOME_MARKER]},
-    "检测主界面_终": {"next": [*KNOWN_POPUPS, HOME_MARKER], "on_error": [HOME_MARKER, "拉回主界面"]},
+    "清弹窗": {"next": [*PREVIOUS_KNOWN_POPUPS, *STANDARD_POPUPS, HOME_MARKER]},
+    "检测主界面": {"next": [*PREVIOUS_KNOWN_POPUPS, HOME_MARKER]},
+    "检测主界面_终": {"next": [*PREVIOUS_KNOWN_POPUPS, HOME_MARKER], "on_error": [HOME_MARKER, "拉回主界面"]},
 }
+
+PRE_MONTH_CARD_POPUP_OVERRIDES = {
+    "清弹窗": {"next": [*PREVIOUS_KNOWN_POPUPS, *WISH_NAVIGATION, *STANDARD_POPUPS, *HOME_NAVIGATION]},
+    "检测主界面": {"next": [*PREVIOUS_KNOWN_POPUPS, *WISH_NAVIGATION, *HOME_NAVIGATION]},
+    "检测主界面_终": {"next": [*PREVIOUS_KNOWN_POPUPS, *WISH_NAVIGATION, *HOME_NAVIGATION]},
+}
+
+
+def login_handoff_recognition(popups):
+    return {
+        "type": "Or",
+        "param": {
+            "any_of": [HOME_MARKER, *({"recognition": POPUP_OVERRIDES[node]["recognition"]} for node in popups)],
+        },
+    }
+
 
 LOGIN_READY = [LOGIN_HANDOFF, LOGIN_PROMPT, LOGIN_ACCOUNT]
 PREVIOUS_LOGIN_OVERRIDES = {
+    LOGIN_HANDOFF: {"recognition": login_handoff_recognition(PREVIOUS_KNOWN_POPUPS)},
     LOGIN_ENTRY: {"next": [LOGIN_HANDOFF, LOGIN_UPDATE, LOGIN_ACCOUNT]},
     LOGIN_UPDATE_WAIT: {"next": [LOGIN_HANDOFF, LOGIN_ACCOUNT]},
     LOGIN_ACCOUNT: {"next": [LOGIN_HANDOFF]},
@@ -172,15 +221,7 @@ PREVIOUS_LOGIN_OVERRIDES = {
 
 LOGIN_OVERRIDES = {
     LOGIN_HANDOFF: {
-        "recognition": {
-            "type": "Or",
-            "param": {
-                "any_of": [
-                    HOME_MARKER,
-                    *({"recognition": POPUP_OVERRIDES[node]["recognition"]} for node in KNOWN_POPUPS),
-                ],
-            },
-        },
+        "recognition": login_handoff_recognition(KNOWN_POPUPS),
         "action": {"type": "DoNothing"},
         "focus": {"Node.PipelineNode.Succeeded": "已进入游戏，后续由「3. 清理弹窗」处理"},
     },
@@ -227,7 +268,7 @@ LOGIN_OVERRIDES = {
 }
 
 
-def merge_overrides(task: dict, fields_by_node: dict, previous_fields_by_node: dict) -> bool:
+def merge_overrides(task: dict, fields_by_node: dict, previous_versions: tuple[dict, ...]) -> bool:
     if task.get("pipeline_override") is None:
         task["pipeline_override"] = {}
     overrides = task["pipeline_override"]
@@ -238,12 +279,12 @@ def merge_overrides(task: dict, fields_by_node: dict, previous_fields_by_node: d
         node = overrides.setdefault(name, {})
         if not isinstance(node, dict):
             raise ValueError(f"{name} 的流水线覆盖配置应为对象")
-        previous_fields = previous_fields_by_node.get(name, {})
         for field, value in fields.items():
             if field in node:
                 if node[field] == value:
                     continue
-                if field not in previous_fields or node[field] != previous_fields[field]:
+                previous_fields = [version.get(name, {}) for version in previous_versions]
+                if not any(field in fields and node[field] == fields[field] for fields in previous_fields):
                     raise ValueError(f"{name} 已有不同的 {field} 配置，请核对后再应用修复")
             node[field] = value
             changed = True
@@ -261,14 +302,15 @@ def patch_project(interface: Path) -> bool:
     if not isinstance(tasks, list):
         raise ValueError("MaaBH2 项目缺少任务列表")
     changed = False
-    for entry, overrides, previous_fields in (
-        (POPUP_ENTRY, POPUP_OVERRIDES, PREVIOUS_POPUP_OVERRIDES),
-        (LOGIN_ENTRY, LOGIN_OVERRIDES, PREVIOUS_LOGIN_OVERRIDES),
+    for entry, overrides, previous_versions in (
+        (POPUP_ENTRY, POPUP_OVERRIDES, (PREVIOUS_POPUP_OVERRIDES, PRE_MONTH_CARD_POPUP_OVERRIDES)),
+        (LOGIN_ENTRY, LOGIN_OVERRIDES, (PREVIOUS_LOGIN_OVERRIDES,)),
+        *((entry, overrides, ()) for entry, overrides in SETTLEMENT_OVERRIDES.items()),
     ):
         matches = [task for task in tasks if isinstance(task, dict) and task.get("entry") == entry]
         if len(matches) != 1:
             raise ValueError(f"MaaBH2 项目中应有且只有一个 {entry} 任务")
-        if merge_overrides(matches[0], overrides, previous_fields):
+        if merge_overrides(matches[0], overrides, previous_versions):
             changed = True
     if not changed:
         return False
@@ -286,14 +328,14 @@ def patch_project(interface: Path) -> bool:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="修复 MaaBH2 登录交接、弹窗清理和祈愿页返回")
+    parser = argparse.ArgumentParser(description="修复 MaaBH2 登录交接、弹窗清理和战斗结算")
     parser.add_argument("interface", type=Path, help="MaaBH2 来源目录的 interface.json")
     args = parser.parse_args()
     try:
         applied = patch_project(args.interface)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
-    print("已应用 MaaBH2 登录与弹窗修复" if applied else "MaaBH2 登录与弹窗修复已存在")
+    print("已应用 MaaBH2 登录、弹窗与战斗结算修复" if applied else "MaaBH2 修复已存在")
 
 
 if __name__ == "__main__":
