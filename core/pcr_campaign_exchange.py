@@ -34,7 +34,7 @@ def _result_close(screen):
     return None
 
 
-def _balance_visible(screen):
+def exchange_balance_visible(screen):
     return bool(
         _exchange_title(screen)
         and screen.find("奖励券", EXCHANGE_BALANCE)
@@ -62,7 +62,7 @@ def recover_exchange_receipt(task, screen):
             task.ui.click(close)
             closed = True
 
-    task.ui.wait(_balance_visible, "关闭活动兑换结算并返回奖励券余额", timeout=20, handle=handle_result)
+    task.ui.wait(exchange_balance_visible, "关闭活动兑换结算并返回奖励券余额", timeout=20, handle=handle_result)
     task.log("已关闭活动兑换结算，回到奖励券余额页面")
     return True
 
@@ -75,5 +75,5 @@ def exchange_navigation_exit(screen):
     if button is not None:
         return button
     if _exchange_title(screen):
-        return _result_close(screen) or ((32, 30) if _balance_visible(screen) else None)
+        return _result_close(screen) or ((32, 30) if exchange_balance_visible(screen) else None)
     return None

@@ -1,17 +1,41 @@
-"""Compatibility for fullscreen movies in pcr-script's activity story reader."""
+"""Compatibility for fullscreen movies and voucher exchange in story events."""
 
 from pcrscript.game_ui.event_layout import map_dialogue
-from pcrscript.game_ui.screen import EventUIError
+from pcrscript.game_ui.screen import EventUI, EventUIError
 from pcrscript.run_session import clock as time
 from pcrscript.tasks.task_story_event import CampaignClean
 from pcrscript.templates import ImageTemplate
 
-from core.pcr_campaign_exchange import exchange_navigation_exit, recover_exchange_receipt
+from core.pcr_campaign_exchange import (
+    EXCHANGE_TITLE,
+    exchange_balance_visible,
+    exchange_navigation_exit,
+    recover_exchange_receipt,
+)
 
 
 SKIP_PROMPT = r"剧情梗概|跳过(?:这个|这段|此段|当前)?(?:视频|动画|剧情)"
 SKIP_CONTROL = (840, 0, 960, 100)
 MOVIE_TIMEOUT = 120
+EXCHANGE_NUMBER = (855, 423, 945, 465)
+EXCHANGE_NUMBER_LINE = (826, 432, 936, 451)
+
+
+class CampaignEventUI(EventUI):
+    def observe(self, image, ocr=True):
+        screen = super().observe(image, ocr=ocr)
+        title = screen.find("报酬党换", EXCHANGE_TITLE, exact=True)
+        if title:
+            title.text = "报酬兑换"
+        return screen
+
+    def number(self, screen, roi):
+        value = super().number(screen, roi)
+        if value is None and roi == EXCHANGE_NUMBER and exchange_balance_visible(screen):
+            # Keep the whole balance row to the right of its label and
+            # exclude the dotted underline and the panel border.
+            return super().number(screen, EXCHANGE_NUMBER_LINE)
+        return value
 
 
 def fullscreen_movie_candidate(screen):
@@ -43,6 +67,7 @@ def install_campaign_compatibility():
 class AutoMasCampaignClean(CampaignClean):
     def __init__(self, robot, options=None):
         super().__init__(robot, options)
+        self.ui = CampaignEventUI(self.ui.driver, self.ui.output, self.ui.timeout)
         self._reading_stories = False
         self._skip_icon = ImageTemplate("btn_skip", threshold=.90, roi=SKIP_CONTROL)
         self._reset_movie()

@@ -10,10 +10,26 @@ class EventUIError(RuntimeError):
     pass
 
 
+class EventUI:
+    def __init__(self, driver, output, timeout=45):
+        self.driver = driver
+        self.output = output
+        self.timeout = timeout
+        self.click = Mock()
+        self.save = Mock()
+        self.read_number = Mock(return_value=None)
+
+    def observe(self, image, ocr=True):
+        return image
+
+    def number(self, screen, roi):
+        return self.read_number(screen, roi)
+
+
 class CampaignClean:
     def __init__(self, robot, options):
         self.robot = robot
-        self.ui = Mock()
+        self.ui = EventUI(robot.driver, "activity-cache")
         self.check_deadline = Mock()
         self.log = Mock()
 
@@ -64,7 +80,7 @@ class CampaignStoryTest(unittest.TestCase):
         self.now = 0
         self.enterContext(patch.dict(sys.modules, {
             "pcrscript.game_ui.event_layout": SimpleNamespace(map_dialogue=lambda frame: frame.dialogue_panel),
-            "pcrscript.game_ui.screen": SimpleNamespace(EventUIError=EventUIError),
+            "pcrscript.game_ui.screen": SimpleNamespace(EventUI=EventUI, EventUIError=EventUIError),
             "pcrscript.run_session": SimpleNamespace(
                 clock=SimpleNamespace(monotonic=lambda: self.now, sleep=Mock()),
             ),
@@ -72,7 +88,7 @@ class CampaignStoryTest(unittest.TestCase):
             "pcrscript.templates": SimpleNamespace(ImageTemplate=lambda *args, **kwargs: Mock(match=lambda _: None)),
         }))
         self.story = importlib.import_module("core.pcr_campaign_story")
-        self.robot = SimpleNamespace(frames=[])
+        self.robot = SimpleNamespace(driver=object(), frames=[])
         self.task = self.story.AutoMasCampaignClean(self.robot)
         self.unread = Screen(("活动剧情", 150, 35), ("新内容", 560, 185))
         self.read = Screen(("活动剧情", 150, 35))
@@ -137,3 +153,50 @@ class CampaignStoryTest(unittest.TestCase):
             self.play(frames())
         self.task.ui.save.assert_called_with("story_movie_timeout", self.credits)
         self.task.ui.click.assert_called_once_with((898, 45))
+
+    def test_corrects_the_exchange_title_only_in_its_header(self):
+        screen = Screen(("报酬党换", 109, 29), ("报酬党换", 500, 300), ("奖励券", 753, 442))
+
+        observed = self.task.ui.observe(screen)
+
+        self.assertIs(observed, screen)
+        self.assertEqual([item.text for item in observed.items], ["报酬兑换", "报酬党换", "奖励券"])
+
+    def test_retries_the_numeric_line_after_a_missed_balance(self):
+        screen = Screen(("报酬兑换", 109, 29), ("活动奖励券", 760, 442))
+        roi = self.story.EXCHANGE_NUMBER
+        numeric_line = self.story.EXCHANGE_NUMBER_LINE
+        read_number = self.task.ui.read_number
+
+        for expected in (0, 2673, None):
+            with self.subTest(expected=expected):
+                read_number.reset_mock()
+                read_number.side_effect = [None, expected]
+                self.assertEqual(self.task.ui.number(screen, roi), expected)
+                self.assertEqual(read_number.call_args_list, [call(screen, roi), call(screen, numeric_line)])
+
+    def test_preserves_the_initial_value_without_retrying(self):
+        screen = Screen(("报酬交换", 109, 29), ("活动奖励券", 760, 442))
+        roi = self.story.EXCHANGE_NUMBER
+        read_number = self.task.ui.read_number
+
+        for expected in (0, 2673):
+            with self.subTest(expected=expected):
+                read_number.reset_mock()
+                read_number.return_value = expected
+                self.assertEqual(self.task.ui.number(screen, roi), expected)
+                read_number.assert_called_once_with(screen, roi)
+
+    def test_skips_the_retry_for_modals_and_other_numeric_fields(self):
+        title = ("报酬兑换", 109, 29)
+        balance = ("活动奖励券", 760, 442)
+        modal = Screen(title, balance, ("取消", 370, 392))
+        unrelated = Screen(balance)
+        exchange = Screen(title, balance)
+        roi = self.story.EXCHANGE_NUMBER
+
+        for screen, field in ((modal, roi), (unrelated, roi), (exchange, (260, 340, 315, 377))):
+            with self.subTest(screen=screen.items, field=field):
+                self.task.ui.read_number.reset_mock()
+                self.assertIsNone(self.task.ui.number(screen, field))
+                self.task.ui.read_number.assert_called_once_with(screen, field)
