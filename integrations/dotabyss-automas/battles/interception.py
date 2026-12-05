@@ -11,6 +11,9 @@ SLOTS = ((699, 488), (921, 423), (1141, 361))
 DETAIL_BUTTONS = (535, 612, 425, 74)
 DETAIL_DROPS = (640, 122, 240, 53)
 SPECIAL = (710, 205, 206, 64)
+SKIP_PROMPT = (493, 245, 297, 53)
+SKIP_CONFIRM = (633, 452, 228, 76)
+SORTIE_PROMPT = (590, 330, 210, 53)
 
 
 def _map_entry(ui, frame):
@@ -27,24 +30,17 @@ def _regular_marker(ui, frame, slot):
 def _open_detail(ui, slot=None):
     # 普通灾厄的战力标记在名牌左下方，大灾厄有独立的紫色名牌。
     hotspots = ((0, 0), (0, -72), (0, -37)) if slot is None else ((47, -27), (47, -120), (47, 0))
-    offsets = iter(hotspots)
 
     def button(frame):
         if not ui.find("interception_title", frame, region=TITLE):
             return None
         if slot is None:
-            anchor = ui.find("interception_special", frame, region=SPECIAL)
-        else:
-            anchor = _regular_marker(ui, frame, slot)
-        if anchor:
-            x, y, width, height = anchor
-            dx, dy = next(offsets, hotspots[0])
-            return x + dx, y + dy, width, height
-        return None
+            return ui.find("interception_special", frame, region=SPECIAL)
+        return _regular_marker(ui, frame, slot)
 
     name = "大灾厄详情" if slot is None else "普通灾厄详情"
     ui.navigate(button, lambda frame: ui.find("interception_details", frame, region=DETAIL_DROPS),
-                description=name)
+                description=name, offsets=hotspots)
 
 
 def _available(ui, *, cleared=None, after_special=False):
@@ -79,17 +75,26 @@ def _available(ui, *, cleared=None, after_special=False):
 
 def _encounter(ui, *, skip_allowed):
     actions = ("interception_skip", "interception_sortie") if skip_allowed else "interception_sortie"
-    action, button = ui.wait(actions, region=DETAIL_BUTTONS)
-    ui.click_box(button)
+    action, _ = ui.wait(actions, region=DETAIL_BUTTONS)
+
+    def find_button(frame):
+        if ui.find("interception_details", frame, region=DETAIL_DROPS):
+            return ui.find(action, frame, region=DETAIL_BUTTONS)
+        return None
+
     if action == "interception_skip":
-        ui.wait(("interception_skip_message",), region=(493, 245, 297, 53))
-        ui.click_box(ui.wait(("interception_skip_confirm",), region=(633, 452, 228, 76))[1])
+        ui.navigate(find_button, lambda frame: ui.find("interception_skip_message", frame, region=SKIP_PROMPT),
+                    description="迎击战跳过确认")
+        _, confirm = ui.wait(("interception_skip_confirm", "interception_skip_confirm_alt"),
+                             region=SKIP_CONFIRM)
+        ui.submit(confirm)
         reward = ui.wait(("interception_skip_reward",), timeout=30, region=(535, 630, 210, 88))[1]
         ui.click_box(reward)
         return
 
-    ui.wait(("interception_sortie_message",), region=(590, 330, 210, 53))
-    ui.click_box(ui.wait(("interception_sortie_confirm",), region=(680, 424, 125, 78))[1])
+    ui.navigate(find_button, lambda frame: ui.find("interception_sortie_message", frame, region=SORTIE_PROMPT),
+                description="迎击战出击确认")
+    ui.submit(ui.wait(("interception_sortie_confirm",), region=(680, 424, 125, 78))[1])
     ui.battle(return_to="interception_details")
 
 

@@ -19,6 +19,9 @@ STAGE_COSTS = (1124, 121, 102, 555)
 DETAIL_TITLE = (550, 26, 184, 47)
 DETAIL_COST = (822, 559, 65, 50)
 DETAIL_BUTTONS = (535, 615, 425, 66)
+DETAIL_BALANCES = ((959, 565, 75, 38), (1146, 567, 67, 33))
+SKIP_PROMPT = (370, 73, 540, 56)
+SKIP_BALANCES = ((595, 342, 79, 34), (763, 342, 81, 34))
 SKIP_MAX = (885, 268)
 
 
@@ -129,22 +132,45 @@ def _settle_event(ui):
     raise BattleError("镜影回廊结算后未返回活动关卡")
 
 
+def _consumes_stamina(frame, regions):
+    before, after = (read_number(frame, region, cutoff=0.70) for region in regions)
+    return before is not None and after is not None and before > after
+
+
 def _run_stage(ui, stage):
     cleared, x, y = stage
-    ui.click(x, y)
-    ui.wait(("event_detail_title",), region=DETAIL_TITLE)
+
+    def button(frame):
+        if not (ui.find("event_header", frame, region=EVENT_TITLE)
+                and ui.find("event_stage_tab_active", frame, region=EVENT_TAB)):
+            return None
+        stamina = read_number(frame, STAMINA, fraction=True)
+        candidate = _pick_stamina_stage(ui, frame, stamina) if stamina is not None else None
+        if candidate and candidate[0] == cleared and abs(candidate[1] - x) <= 4 and abs(candidate[2] - y) <= 4:
+            return candidate[1], candidate[2], 1, 1
+        return None
+
+    ui.navigate(button, lambda frame: ui.find("event_detail_title", frame, region=DETAIL_TITLE),
+                description="镜影回廊体力关卡详情")
     ui.wait(("event_detail_stamina",), region=DETAIL_COST)
     frame = ui.capture()
+    if not _consumes_stamina(frame, DETAIL_BALANCES):
+        raise BattleError("无法确认镜影回廊关卡将消耗现有体力")
     skip = ui.find("event_detail_skip", frame, region=DETAIL_BUTTONS) if cleared else None
     if skip:
         ui.click_box(skip)
-        ui.wait(("event_skip_stamina",), region=(370, 73, 540, 56))
+        ui.wait(("event_skip_stamina",), region=SKIP_PROMPT)
         # 只在明确显示消耗体力的跳过弹窗点击 MAX 与确认。
         ui.click(*SKIP_MAX)
-        ui.click_box(ui.wait(("event_skip_confirm",), region=(634, 624, 224, 66))[1])
+        _, confirm = ui.wait(("event_skip_confirm",), region=(634, 624, 224, 66))
+        frame = ui.capture()
+        if not (ui.find("event_skip_stamina", frame, region=SKIP_PROMPT)
+                and _consumes_stamina(frame, SKIP_BALANCES)):
+            raise BattleError("无法核对镜影回廊批量跳过后的体力余额")
+        ui.submit(confirm)
         ui.wait(("common_claim_next",), region=CLAIM_NEXT, timeout=30)
     else:
-        ui.click_box(ui.wait(("event_detail_start",), region=DETAIL_BUTTONS)[1])
+        ui.submit(ui.wait(("event_detail_start",), region=DETAIL_BUTTONS)[1])
         ui.battle(return_to="event_detail_title")
     _settle_event(ui)
 

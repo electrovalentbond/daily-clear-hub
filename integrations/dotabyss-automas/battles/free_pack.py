@@ -22,7 +22,7 @@ RECEIPT_OK = (520, 410, 241, 280)
 
 
 def _catalog(ui, frame):
-    return ui.find("free_pack_catalog_title", frame, region=CATALOG_TITLE)
+    return _bright_match(ui, "free_pack_catalog_title", frame, CATALOG_TITLE)
 
 
 def _bright_match(ui, name, frame, region, *, threshold=0.90):
@@ -39,8 +39,26 @@ def _daily_active(ui, frame):
     return _bright_match(ui, "free_pack_daily_active", frame, DAILY_TAB)
 
 
+def _clear_shop_dialog(ui, frame):
+    if _bright_match(ui, "free_pack_dialog_title", frame, DIALOG_TITLE):
+        return ui.navigate(
+            lambda current: ui.find("free_pack_dialog_cancel", current, region=DIALOG_CANCEL, threshold=0.87)
+            if _bright_match(ui, "free_pack_dialog_title", current, DIALOG_TITLE) else None,
+            lambda current: _catalog(ui, current), description="取消上一次礼包购买确认",
+        )
+    # 领取回执会遮暗商店页签。此处用背后的商店标题确认回执所在界面。
+    if ui.find("free_pack_catalog_title", frame, region=CATALOG_TITLE):
+        ok = _close_receipt(ui, frame)
+        if ok:
+            return ui.navigate(lambda current: _close_receipt(ui, current),
+                               lambda current: _catalog(ui, current), description="商店领取回执")
+    return frame
+
+
 def _open_daily_packs(ui):
-    ui.home()
+    frame = _clear_shop_dialog(ui, ui.capture())
+    if not (_catalog(ui, frame) or ui.find("free_pack_shop_entry", frame, region=SHOP_ENTRY)):
+        ui.home()
     ui.navigate(
         lambda frame: ui.find("free_pack_shop_tab", frame, region=SHOP_TAB) if ui.home_visible(frame) else None,
         lambda frame: _catalog(ui, frame) or ui.find("free_pack_shop_entry", frame, region=SHOP_ENTRY),
@@ -52,7 +70,8 @@ def _open_daily_packs(ui):
         description="商店详情",
     )
     ui.navigate(
-        lambda frame: ui.find("free_pack_category_idle", frame, region=CATEGORY) if _catalog(ui, frame) else None,
+        lambda frame: ui.find("free_pack_category_idle", frame, region=CATEGORY, threshold=0.88)
+        if _catalog(ui, frame) else None,
         lambda frame: _daily_active(ui, frame) or ui.find("free_pack_daily_idle", frame, region=DAILY_TAB),
         description="超值礼包分类",
     )
@@ -69,7 +88,11 @@ def _remaining(ui, frame, card):
     if not label:
         return None
     left, top, width, _ = label
-    return read_number(frame, (left + width + 2, top - 4, 17, 24), cutoff=0.72, min_height=10)
+    amount_left = left + width + 2
+    unit = ui.find("free_pack_remaining_unit", frame, region=(amount_left + 11, top - 4, 38, 27), threshold=0.86)
+    if not unit:
+        return None
+    return read_number(frame, (amount_left, top - 4, unit[0] - amount_left, 24), cutoff=0.72, min_height=10)
 
 
 def _free_price_button(ui, frame, card):
@@ -99,9 +122,9 @@ def _confirm_amount(ui, frame):
     return read_number(frame, (amount_left, top, amount_width, height), min_height=10)
 
 
-def _confirm_purchase(ui):
+def _confirm_purchase(ui, open_button=lambda _: None):
     frame = ui.navigate(
-        lambda _: None,
+        open_button,
         lambda frame: _bright_match(ui, "free_pack_dialog_title", frame, DIALOG_TITLE),
         description="商店购买确认窗",
         timeout=12,
@@ -109,12 +132,20 @@ def _confirm_purchase(ui):
     product = _bright_match(ui, "free_pack_dialog_product", frame, DIALOG_PRODUCT)
     buy = ui.find("free_pack_dialog_purchase", frame, region=DIALOG_PURCHASE)
     if product and buy and _confirm_amount(ui, frame) == 0:
-        ui.click_box(buy)
+        ui.submit(buy)
         return
     cancel = ui.find("free_pack_dialog_cancel", frame, region=DIALOG_CANCEL, threshold=0.87)
     if cancel:
         ui.click_box(cancel)
     raise BattleError("未能核对购买确认中的每日免费礼包和 0 DMM 点数", status="blocked")
+
+
+def _free_listing_button(ui, frame):
+    if _daily_active(ui, frame):
+        card = ui.find("free_pack_card", frame, region=CARDS)
+        if card and _remaining(ui, frame, card) == 1:
+            return _free_price_button(ui, frame, card)
+    return None
 
 
 def _close_receipt(ui, frame):
@@ -130,6 +161,26 @@ def _claimed_today(ui, frame):
     return False
 
 
+def _settle_purchase(ui):
+    receipt_seen = False
+
+    def find_receipt(frame):
+        nonlocal receipt_seen
+        ok = _close_receipt(ui, frame)
+        receipt_seen = receipt_seen or bool(ok)
+        return ok
+
+    def confirmed(frame):
+        return (receipt_seen and _daily_active(ui, frame)) or _claimed_today(ui, frame)
+
+    try:
+        ui.navigate(find_receipt, confirmed, description="每日免费礼包领取结果", timeout=25)
+    except BattleError as exc:
+        if exc.status != "wrong_scene":
+            raise
+        raise BattleError("已发起免费礼包领取，未能核实结果，请检查今日剩余次数", status="blocked") from exc
+
+
 def run(ui):  # 执行本地领取每日免费礼包。
     frame = _open_daily_packs(ui)  # 从主城进入商店的每日礼包页。
     card = ui.find("free_pack_card", frame, region=CARDS)  # 定位画面中的每日免费礼包商品。
@@ -141,12 +192,6 @@ def run(ui):  # 执行本地领取每日免费礼包。
     price = _free_price_button(ui, frame, card) if remaining == 1 else None  # 入口同时要求一次免费次数和零点数。
     if not price:  # 无法证实免费时不触碰价格栏。
         raise BattleError("未能核对每日免费礼包剩余次数和 0 DMM 点数", status="blocked")  # 报告无法核对的条件。
-    ui.click_box(price)  # 只打开通过两项检查的商品确认窗。
-    _confirm_purchase(ui)  # 按下购买前再独立核对弹窗中的商品与零点数。
-    ui.navigate(  # 收起领取回执并确认免费次数已经扣除。
-        lambda frame: _close_receipt(ui, frame),  # 仅点击已识别的领取回执 OK。
-        lambda frame: _claimed_today(ui, frame),  # 剩余次数显示为零才算领取完成。
-        description="每日免费礼包领取结果",  # 超时报告需要核对的页面。
-        timeout=25,  # 给购买与商店刷新留出时间。
-    )  # 结束结算确认。
+    _confirm_purchase(ui, lambda current: _free_listing_button(ui, current))  # 打开确认窗，再核对商品与零点数。
+    _settle_purchase(ui)  # 收起领取回执或核实免费次数扣除。
     return "done"  # 向调度器提交已领取的状态。

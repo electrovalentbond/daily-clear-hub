@@ -14,9 +14,15 @@ GIFT_CLOSE = (438, 594, 193, 107)
 GIFT_BULK = (635, 594, 219, 107)
 GIFT_TITLE = (484, 12, 310, 65)
 GIFT_COUNTER = (1094, 551, 131, 57)
+GIFT_TABS = (
+    ("claims_gift_expiring", (65, 76, 155, 60), "期限あり"),
+    ("claims_gift_permanent", (235, 76, 166, 60), "期限なし"),
+)
+GIFT_PROGRESS = ((44, 89, 544, 46), GIFT_COUNTER)
 MISSION_ENTRY = (1170, 406, 82, 83)
 MISSION_TITLE = (89, 8, 180, 58)
 MISSION_BULK = (991, 516, 263, 107)
+MISSION_PROGRESS = ((610, 77, 617, 449),)
 RECEIPT_TITLE = (473, 30, 329, 153)
 RECEIPT_BODY = (389, 86, 505, 195)
 RECEIPT_OK = (544, 500, 195, 198)
@@ -61,23 +67,56 @@ def _gift_has_number(frame):
     return False
 
 
-def _gift_controls(ui, frame):
+def _gift_modal(ui, frame):
     close = ui.find("claims_close", frame, region=GIFT_CLOSE, threshold=.87)
     if not close or not _visible_close(frame, close):
         return None
-    if not ui.find("claims_gift_title", frame, region=GIFT_TITLE):
+    return close if ui.find("claims_gift_title", frame, region=GIFT_TITLE) else None
+
+
+def _gift_empty(ui, frame):
+    zero = ui.find("claims_gift_zero_count", frame, region=GIFT_COUNTER, threshold=.96)
+    if not zero:
+        return False
+    x, y, _, height = zero
+    prefix = frame[y:y + height, GIFT_COUNTER[0]:x]
+    # The counter is right-aligned. Require no leading digit before 0/300.
+    return np.count_nonzero(prefix.min(axis=2) >= 190) < 8
+
+
+def _gift_controls(ui, frame):
+    close = _gift_modal(ui, frame)
+    if not close:
         return None
     panel = _bulk_controls(ui, frame, GIFT_BULK, close)
-    if panel:
+    if panel is not None:
         return panel
-    zero = ui.find("claims_gift_zero_count", frame, region=GIFT_COUNTER, threshold=.96)
-    if zero:
-        x, y, _, height = zero
-        prefix = frame[y:y + height, GIFT_COUNTER[0]:x]
-        # The counter is right-aligned. Require no leading digit before 0/300.
-        if np.count_nonzero(prefix.min(axis=2) >= 190) < 8:
-            return close, None
-    return None
+    return (close, None) if _gift_empty(ui, frame) else None
+
+
+def _gift_tab(frame, name, region):
+    image = cv2.cvtColor(_pixels(frame, region), cv2.COLOR_BGR2GRAY)
+    label = cv2.cvtColor(template(name), cv2.COLOR_BGR2GRAY)
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(image, label, cv2.TM_CCOEFF_NORMED))
+    if score < .88:
+        return None, False
+    box = (x + region[0], y + region[1], label.shape[1], label.shape[0])
+    blue, green, red = np.median(_pixels(frame, box), axis=(0, 1))
+    return box, bool(blue >= 150 and green >= 100 and red <= 105)
+
+
+def _open_gift_tab(ui, name, region, description):
+    def button(frame):
+        if _gift_modal(ui, frame):
+            box, selected = _gift_tab(frame, name, region)
+            if not selected:
+                return box
+        return None
+
+    def arrived(frame):
+        return _gift_controls(ui, frame) and _gift_tab(frame, name, region)[1]
+
+    return ui.navigate(button, arrived, description=f"礼物盒 {description}")
 
 
 def _mission_controls(ui, frame):
@@ -114,13 +153,16 @@ def _open_from_home(ui, controls, template, region, description):
     return ui.navigate(entry, lambda frame: controls(ui, frame), description=description)
 
 
-def _claim_result(ui, controls, description):
-    deadline = monotonic() + 12
+def _claim_result(ui, controls, description, proof):
+    started = monotonic()
     disabled_since = None
-    while monotonic() < deadline:
+    unchanged = True
+    retried = False
+    while monotonic() < started + 12:
         frame = ui.capture()
         if ui.close_overlays(frame):
             disabled_since = None
+            unchanged = False
             continue
         if _receipt_action(ui, frame):
             return ui.navigate(
@@ -129,6 +171,8 @@ def _claim_result(ui, controls, description):
                 description=f"{description}结算后的列表",
             )
         panel = controls(ui, frame)
+        unchanged = (unchanged and panel is not None and panel[1] is not None
+                     and all(np.array_equal(_pixels(frame, region), before) for region, before in proof))
         if panel and panel[1] is None:
             now = monotonic()
             if disabled_since is None:
@@ -137,24 +181,29 @@ def _claim_result(ui, controls, description):
                 return frame
         else:
             disabled_since = None
+        if unchanged and not retried and monotonic() - started >= 4:
+            # Reissue only if the same enabled claim and undisputed pre-click data persisted.
+            ui.submit(panel[1])
+            retried = True
         sleep(.25)
     raise BattleError(f"点击{description}后未确认领取结果")
 
 
-def _claim_all(ui, frame, controls, *, max_claims, description):
+def _claim_all(ui, frame, controls, *, max_claims, description, proof_regions):
     for claims in range(max_claims + 1):
         panel = controls(ui, frame)
         if panel is None:
             raise BattleError(f"未能识别{description}按钮")
         _, bulk = panel
         if bulk is None:
-            bulk = _check_disabled(ui, controls, description)
+            frame, bulk = _check_disabled(ui, controls, description)
             if bulk is None:
                 return "done" if claims else "skipped"
         if claims == max_claims:
             break
-        ui.click_box(bulk)
-        frame = _claim_result(ui, controls, description)
+        proof = [(region, _pixels(frame, region).copy()) for region in proof_regions]
+        ui.submit(bulk)
+        frame = _claim_result(ui, controls, description, proof)
     raise BattleError(f"未能确认{description}已全部领完")
 
 
@@ -169,32 +218,48 @@ def _check_disabled(ui, controls, description):
         _, bulk = panel
         if bulk is not None:
             break
-    return bulk
+    return frame, bulk
 
 
 def claim_gifts(ui):
-    ui.home()
     frame = ui.capture()
-    if not ui.find("claims_gift_entry", frame, region=GIFT_ENTRY):
-        raise BattleError("主城未找到礼物盒入口", status="wrong_scene")
-    if not _gift_has_number(frame):
-        return "skipped"
+    status = "skipped"
+    if ui.find("claims_gift_receipt_body", frame, region=RECEIPT_BODY, threshold=.86):
+        frame = ui.navigate(lambda current: _receipt_ok(ui, current),
+                            lambda current: _gift_modal(ui, current), description="礼物收据后的礼物盒")
+        status = "done"
+    elif not _gift_modal(ui, frame):
+        ui.home()
+        frame = ui.capture()
+        if not ui.find("claims_gift_entry", frame, region=GIFT_ENTRY):
+            raise BattleError("主城未找到礼物盒入口", status="wrong_scene")
+        if not _gift_has_number(frame):
+            return status
+        frame = _open_from_home(ui, _gift_modal, "claims_gift_entry", GIFT_ENTRY, "礼物盒")
 
-    frame = _open_from_home(ui, _gift_controls, "claims_gift_entry", GIFT_ENTRY, "礼物盒")
-    # プレゼントボックス shows a 300-item capacity and a 100-item bulk limit.
-    status = _claim_all(ui, frame, _gift_controls, max_claims=3, description="礼物一括领取")
+    for name, region, label in GIFT_TABS:
+        if _gift_empty(ui, frame):
+            break
+        frame = _open_gift_tab(ui, name, region, label)
+        # The box holds up to 300 gifts and a bulk action takes at most 100.
+        result = _claim_all(ui, frame, _gift_controls, max_claims=3,
+                            description="礼物一括领取", proof_regions=GIFT_PROGRESS)
+        if result == "done":
+            status = result
+        frame = ui.capture()
 
-    def close(frame):
-        panel = _gift_controls(ui, frame)
-        return panel[0] if panel else None
-
-    frame = ui.navigate(close, ui.home_visible, description="礼物盒关闭后的主城")
-    if _gift_has_number(frame):
-        raise BattleError("关闭礼物盒后仍显示未领取礼物")
+    empty = _gift_modal(ui, frame) and _gift_empty(ui, frame)
+    frame = ui.navigate(lambda current: _gift_modal(ui, current), ui.home_visible,
+                        description="礼物盒关闭后的主城")
+    if not empty and _gift_has_number(frame):
+        raise BattleError("礼物盒两个分类检查后仍有未领取礼物")
     return status
 
 
 def claim_missions(ui):
-    ui.home()
-    frame = _open_from_home(ui, _mission_controls, "claims_mission_entry", MISSION_ENTRY, "任务奖励页")
-    return _claim_all(ui, frame, _mission_controls, max_claims=16, description="任务奖励一括领取")
+    frame = ui.capture()
+    if not _mission_controls(ui, frame):
+        ui.home()
+        frame = _open_from_home(ui, _mission_controls, "claims_mission_entry", MISSION_ENTRY, "任务奖励页")
+    return _claim_all(ui, frame, _mission_controls, max_claims=16,
+                      description="任务奖励一括领取", proof_regions=MISSION_PROGRESS)

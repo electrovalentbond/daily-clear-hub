@@ -26,20 +26,27 @@ def run_local_task(task, ui, report):
 
     module, handler = TASK_HANDLERS[task]
     run = getattr(import_module(f"battles.{module}"), handler)
+    for attempt in range(2):
+        try:
+            status = run(ui)
+        except BattleError as exc:
+            report(str(exc))
+            recovered = recover_home(ui, report)
+            if attempt or exc.status != "wrong_scene" or ui.submitted or not recovered:
+                return exc.status
+            report("已返回主城，重新进入本项任务")
+        else:
+            recover_home(ui, report)
+            return status
+
+
+def recover_home(ui, report):
     try:
-        status = run(ui)
         ui.home()
-    except BattleError as exc:
-        report(str(exc))
-        if exc.status == "defeat":
-            try:
-                ui.home()
-            except BattleError as recovery:
-                report(str(recovery))
-            except (OSError, RuntimeError):
-                report("战斗失败后无法控制游戏窗口返回主页")
-        return exc.status
-    return status
+    except (OSError, RuntimeError) as exc:
+        report(f"返回主城失败（{exc}）")
+        return False
+    return True
 
 
 def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
@@ -59,6 +66,13 @@ def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
                          if getattr(window.hwnd, "value", window.hwnd) == hwnd
                          and window.window_name in {title, "ドットアビス", "ドットアビスX"}
                          and window.class_name == "UnityWndClass"), None)
+
+        def park_cursor(self):
+            from battles.win32_cursor import park_cursor
+
+            if self.is_foreground():
+                return park_cursor(self.hwnd)
+            return False
 
     try:
         device = BoundGameDevice()

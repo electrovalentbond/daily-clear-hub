@@ -146,9 +146,16 @@ def _find_green_quest(ui, frame):
 
 
 def _start_quest(ui, start):
-    ui.click_box(start)
-    ui.wait((DETAIL,), region=DETAIL_HEADER)
-    frame = ui.capture()
+    def start_button(frame):
+        if not ui.find(LIST, frame, region=HEADER):
+            return None
+        quest = _green_start(ui, frame)
+        if quest and quest[1] and abs(quest[0][0] - start[0]) <= 4:
+            return quest[0]
+        return None
+
+    frame = ui.navigate(start_button, lambda current: ui.find(DETAIL, current, region=DETAIL_HEADER),
+                        description="绿色石头探索任务详情")
     if not ui.find("exploration_green_detail", frame, region=(940, 140, 115, 100), threshold=.84):
         raise BattleError("探索任务详情未显示绿色石头奖励")
 
@@ -157,12 +164,12 @@ def _start_quest(ui, start):
         ui.click_box(skip)
         ui.wait(("exploration_skip_prompt",), region=(470, 215, 340, 80))
         _, confirm = ui.wait(("exploration_confirm_skip",), region=(670, 470, 180, 65))
-        ui.click_box(confirm)
+        ui.submit(confirm)
     else:
         sortie = ui.find("exploration_sortie", frame, region=(687, 624, 250, 55))
         if not sortie:
             raise BattleError("探索任务详情缺少可用的出击按钮")
-        ui.click_box(sortie)
+        ui.submit(sortie)
     ui.battle(return_to=DETAIL)
     frame = ui.capture()
     if ui.find(DETAIL, frame, region=DETAIL_HEADER):

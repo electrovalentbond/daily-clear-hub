@@ -248,7 +248,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             elapsed += seconds
 
         def screenshot():
-            if len(click_times) < 2:
+            if len(click_times) < 5:
                 return "parent"
             if elapsed < click_times[-1] + 3:
                 return "loading"
@@ -262,12 +262,107 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             result = ui.navigate(
                 lambda frame: (40, 20, 20, 20) if frame == "parent" else None,
                 lambda frame: frame == "detail",
-                description="关卡详情",
+                description="关卡详情", timeout=20, offsets=((0, 0), (2, -1)),
             )
 
         self.assertEqual(result, "detail")
-        self.assertEqual(device.click.call_args_list, [call(50, 30), call(50, 30)])
-        self.assertGreaterEqual(click_times[1] - click_times[0], 2)
+        self.assertEqual(device.click.call_args_list, [call(50, 30), call(52, 29)] * 2 + [call(50, 30)])
+        self.assertTrue(all(later - earlier >= 2 for earlier, later in zip(click_times, click_times[1:])))
+
+    def test_home_recovers_through_a_skip_confirmation_and_quest_details(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        def place(frame, name, x, y, *, dim=1):
+            template = common.template(name)
+            height, width = template.shape[:2]
+            frame[y:y + height, x:x + width] = template // dim
+
+        details = np.zeros((720, 1280, 3), dtype=np.uint8)
+        place(details, "exploration_detail", 560, 33)
+        place(details, "exploration_detail_close", 1193, 28)
+        place(details, "common_back", 14, 12, dim=4)
+        confirmation = details // 2
+        place(confirmation, "interception_skip_message", 513, 256)
+        place(confirmation, "interception_skip_cancel", 477, 468)
+        quest = np.zeros_like(details)
+        place(quest, "common_home_tab", 101, 644)
+        home = np.zeros_like(details)
+        place(home, "common_home_active", 101, 640)
+
+        screens = [confirmation, details, quest, home]
+        device = Mock()
+        device.screenshot.side_effect = lambda: screens[0]
+
+        def after_click(*_):
+            if device.click.call_count > 1:  # The game ignored the first Cancel tap.
+                screens.pop(0)
+
+        device.click.side_effect = after_click
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance):
+            common.BattleUI(device).home()
+
+        self.assertEqual(device.click.call_args_list, [
+            call(537, 485), call(537, 485), call(1211, 46), call(128, 663),
+        ])
+
+    def test_recovery_replays_only_navigation_before_a_submission(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles.common import BattleError
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        for submitted, status, effects, result, calls in (
+            (False, "wrong_scene", [None, "done"], "done", 2),
+            (True, "wrong_scene", [None], "wrong_scene", 1),
+            (False, "defeat", [None], "defeat", 1),
+            (True, "failed", [None], "failed", 1),
+        ):
+            with self.subTest(submitted=submitted, status=status):
+                effects[0] = BattleError("场景回放", status=status)
+                run = Mock(side_effect=effects)
+                ui = SimpleNamespace(submitted=submitted, home=Mock())
+                with patch.object(self.job, "import_module", return_value=SimpleNamespace(run=run)):
+                    self.assertEqual(self.job.run_local_task("adventure_intercept", ui, Mock()), result)
+                self.assertEqual(run.call_count, calls)
+                self.assertEqual(ui.home.call_count, calls)
+
+        ui = SimpleNamespace(submitted=True, home=Mock(side_effect=BattleError("主页未打开")))
+        task = SimpleNamespace(run=Mock(return_value="skipped"))
+        report = Mock()
+        with patch.object(self.job, "import_module", return_value=task):
+            self.assertEqual(self.job.run_local_task("daily_pack", ui, report), "skipped")
+        task.run.assert_called_once_with(ui)
+        report.assert_called_once_with("返回主城失败（主页未打开）")
+
+    def test_capture_parks_the_cursor_before_reading_a_hovered_screen(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        device = Mock()
+        device.park_cursor.side_effect = [True, False]
+        device.screenshot.return_value = "unobstructed"
+        with patch.object(common, "sleep") as sleep:
+            ui = common.BattleUI(device)
+            self.assertEqual(ui.capture(), "unobstructed")
+            self.assertEqual(ui.capture(), "unobstructed")
+        self.assertEqual(device.method_calls, [call.park_cursor(), call.screenshot()] * 2)
+        sleep.assert_called_once_with(0.2)
 
     def test_free_pack_confirms_only_matching_product_at_zero_dmm_points(self):
         try:
