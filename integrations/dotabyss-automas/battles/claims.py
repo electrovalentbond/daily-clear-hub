@@ -12,11 +12,10 @@ GIFT_ENTRY = (1171, 516, 76, 62)
 GIFT_BADGE = (1155, 498, 57, 37)
 GIFT_CLOSE = (438, 594, 193, 107)
 GIFT_BULK = (635, 594, 219, 107)
-GIFT_CORNER = (1198, 12, 72, 54)
+GIFT_TITLE = (484, 12, 310, 65)
 GIFT_COUNTER = (1094, 551, 131, 57)
 MISSION_ENTRY = (1170, 406, 82, 83)
-MISSION_DAILY = (625, 73, 147, 66)
-MISSION_LIMITED = (921, 73, 158, 66)
+MISSION_TITLE = (89, 8, 180, 58)
 MISSION_BULK = (991, 516, 263, 107)
 RECEIPT_TITLE = (473, 30, 329, 153)
 RECEIPT_BODY = (389, 86, 505, 195)
@@ -37,34 +36,16 @@ def _visible_close(frame, box):
     return float(np.mean(_pixels(frame, box).min(axis=2) >= 200)) >= .35
 
 
-def _bulk_state(frame, box):
-    if box is None:
-        return "disabled"
-    if _gold_button(frame, box):
-        return "active"
-    channels = np.median(_pixels(frame, box), axis=(0, 1))
-    if channels.max() - channels.min() <= 28:
-        return "disabled"
+def _bulk_controls(ui, frame, region, close):
+    active = ui.find("claims_bulk", frame, region=region, threshold=.88)
+    if active and _gold_button(frame, active):
+        return close, active
+    disabled = ui.find("claims_bulk_disabled", frame, region=region, threshold=.88)
+    if disabled:
+        blue, green, red = np.median(_pixels(frame, disabled), axis=(0, 1))
+        if 140 <= blue <= 177 and 130 <= green <= 167 and 120 <= red <= 157:
+            return close, None
     return None
-
-
-def _find_bulk(frame, region):
-    # Match the same lettering on the yellow and gray variants, then check the fill color.
-    image = cv2.cvtColor(_pixels(frame, region), cv2.COLOR_BGR2GRAY)
-    anchor = cv2.cvtColor(template("claims_bulk"), cv2.COLOR_BGR2GRAY)
-    height, width = anchor.shape
-    if image.shape[0] < height or image.shape[1] < width:
-        return None
-    negative, positive, reversed_at, normal_at = cv2.minMaxLoc(
-        cv2.matchTemplate(image, anchor, cv2.TM_CCOEFF_NORMED)
-    )
-    inverted = -negative > positive
-    if max(positive, -negative) < .88:
-        return None
-    x, y = reversed_at if inverted else normal_at
-    box = x + region[0], y + region[1], width, height
-    state = _bulk_state(frame, box)
-    return box if state and (not inverted or state == "disabled") else None
 
 
 def _gift_has_number(frame):
@@ -80,50 +61,41 @@ def _gift_has_number(frame):
     return False
 
 
-def _gift_empty(frame):
-    # In the fixed N/300 counter, a zero matches both trailing zeros.
-    text = (_pixels(frame, GIFT_COUNTER).min(axis=2) > 175).astype(np.uint8)
-    _, _, stats, _ = cv2.connectedComponentsWithStats(text, connectivity=8)
-    glyphs = sorted((x, y, w, h) for x, y, w, h, area in stats[1:]
-                    if 12 <= h <= 23 and 4 <= w <= 22 and area >= 25)
-    if len(glyphs) != 5 or glyphs[1][2] > 11:
-        return False
-    if max(y for _, y, _, _ in glyphs) - min(y for _, y, _, _ in glyphs) > 2:
-        return False
-    masks = [cv2.resize(text[y:y + h, x:x + w], (16, 20), interpolation=cv2.INTER_NEAREST)
-             for x, y, w, h in glyphs]
-    return max(np.mean(masks[0] != masks[3]), np.mean(masks[0] != masks[4])) < .14
-
-
 def _gift_controls(ui, frame):
     close = ui.find("claims_close", frame, region=GIFT_CLOSE, threshold=.87)
     if not close or not _visible_close(frame, close):
         return None
-    if not ui.find("exploration_detail_close", frame, region=GIFT_CORNER):
+    if not ui.find("claims_gift_title", frame, region=GIFT_TITLE):
         return None
-    if _gift_empty(frame):
-        return close, None
-    bulk = _find_bulk(frame, GIFT_BULK)
-    if bulk:
-        return close, bulk
+    panel = _bulk_controls(ui, frame, GIFT_BULK, close)
+    if panel:
+        return panel
+    zero = ui.find("claims_gift_zero_count", frame, region=GIFT_COUNTER, threshold=.96)
+    if zero:
+        x, y, _, height = zero
+        prefix = frame[y:y + height, GIFT_COUNTER[0]:x]
+        # The counter is right-aligned. Require no leading digit before 0/300.
+        if np.count_nonzero(prefix.min(axis=2) >= 190) < 8:
+            return close, None
     return None
 
 
 def _mission_controls(ui, frame):
     back = ui.find("common_back", frame, region=BACK_BUTTON)
-    daily = ui.find("claims_daily", frame, region=MISSION_DAILY, threshold=.84)
-    limited = ui.find("claims_limited", frame, region=MISSION_LIMITED, threshold=.84)
-    if not back or not daily or not limited or not _visible_close(frame, back):
+    if not back or not _visible_close(frame, back):
         return None
-    bulk = _find_bulk(frame, MISSION_BULK)
-    if bulk:
-        return back, bulk
-    return None
+    # The white title overlays the city, whose artwork can change with the map position.
+    header = (_pixels(frame, MISSION_TITLE).min(axis=2) > 175).astype(np.uint8)
+    title = (template("claims_mission_title").min(axis=2) > 175).astype(np.uint8)
+    if cv2.matchTemplate(header, title, cv2.TM_CCOEFF_NORMED).max() < .86:
+        return None
+    return _bulk_controls(ui, frame, MISSION_BULK, back)
 
 
 def _receipt_ok(ui, frame):
     if not (ui.find("claims_receipt_title", frame, region=RECEIPT_TITLE, threshold=.86)
-            or ui.find("claims_receipt_body", frame, region=RECEIPT_BODY, threshold=.86)):
+            or ui.find("claims_receipt_body", frame, region=RECEIPT_BODY, threshold=.86)
+            or ui.find("claims_gift_receipt_body", frame, region=RECEIPT_BODY, threshold=.86)):
         return None
     ok = ui.find("claims_ok", frame, region=RECEIPT_OK)
     return ok if ok and _gold_button(frame, ok) else None
@@ -157,7 +129,7 @@ def _claim_result(ui, controls, description):
                 description=f"{description}结算后的列表",
             )
         panel = controls(ui, frame)
-        if panel and _bulk_state(frame, panel[1]) == "disabled":
+        if panel and panel[1] is None:
             now = monotonic()
             if disabled_since is None:
                 disabled_since = now
@@ -175,9 +147,9 @@ def _claim_all(ui, frame, controls, *, max_claims, description):
         if panel is None:
             raise BattleError(f"未能识别{description}按钮")
         _, bulk = panel
-        if _bulk_state(frame, bulk) == "disabled":
-            frame, bulk = _check_disabled(ui, controls, description)
-            if _bulk_state(frame, bulk) == "disabled":
+        if bulk is None:
+            bulk = _check_disabled(ui, controls, description)
+            if bulk is None:
                 return "done" if claims else "skipped"
         if claims == max_claims:
             break
@@ -195,9 +167,9 @@ def _check_disabled(ui, controls, description):
         if panel is None:
             raise BattleError(f"等待{description}列表稳定时画面已变化")
         _, bulk = panel
-        if _bulk_state(frame, bulk) == "active":
+        if bulk is not None:
             break
-    return frame, bulk
+    return bulk
 
 
 def claim_gifts(ui):

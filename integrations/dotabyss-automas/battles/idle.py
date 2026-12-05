@@ -7,6 +7,7 @@ from .common import CLAIM_NEXT, BattleError
 
 CHEST = (1065, 600, 177, 108)
 REWARD_TITLE = (495, 35, 290, 91)
+REWARD_SUMMARY = (61, 536, 182, 65)
 DISMANTLE_TITLE = (520, 15, 245, 65)
 DISMANTLE_CLOSE = (830, 10, 425, 296)
 
@@ -32,6 +33,13 @@ def _dismantle_result(ui, frame):
         return None
     _, y, _, height = header
     return ui.find("idle_dialog_close", frame, region=(830, max(0, y - 10), 425, height + 20))
+
+
+def _idle_receipt(ui, frame, *, acknowledged):
+    if not ui.find("idle_reward_title", frame, region=REWARD_TITLE):
+        return False
+    # 首张收据同时核对挂机专用的经验汇总栏，随后才接受继续翻页。
+    return acknowledged or bool(ui.find("idle_reward_summary", frame, region=REWARD_SUMMARY))
 
 
 def _collect_reward(ui, initial):
@@ -62,7 +70,7 @@ def _collect_reward(ui, initial):
             home_since = None
             ui.click_box(close)
             dismissed_dismantle = True
-        elif ui.find("idle_reward_title", frame, region=REWARD_TITLE):
+        elif _idle_receipt(ui, frame, acknowledged=claimed):
             home_since = None
             next_box = ui.find("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85)
             if next_box and now >= ready_at:

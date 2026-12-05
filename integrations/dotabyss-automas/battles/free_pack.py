@@ -1,9 +1,8 @@
 """Claim the daily 0 DMM-point pack using the shop's visible labels."""
 
-import cv2
 import numpy as np
 
-from .common import BattleError, template
+from .common import BattleError
 from .numbers import read_number
 
 
@@ -13,13 +12,12 @@ CATALOG_TITLE = (510, 8, 182, 48)
 CATEGORY = (20, 92, 190, 518)
 DAILY_TAB = (415, 86, 650, 53)
 CARDS = (234, 153, 1000, 437)
-DIALOG_PRODUCT = (170, 70, 330, 100)
-DIALOG_DMM = (658, 572, 63, 27)
-DIALOG_POINTS = (722, 572, 89, 28)
-DIALOG_AMOUNT = (827, 570, 263, 34)
+DIALOG_TITLE = (530, 21, 220, 52)
+DIALOG_PRODUCT = (483, 71, 280, 62)
+DIALOG_PRICE = (651, 565, 440, 44)
 DIALOG_CANCEL = (425, 610, 225, 68)
-DIALOG_PURCHASE = (714, 635, 53, 27)
-RECEIPT_TITLE = (505, 60, 267, 216)
+DIALOG_PURCHASE = (635, 607, 227, 81)
+RECEIPT_TITLE = (505, 20, 267, 257)
 RECEIPT_OK = (520, 410, 241, 280)
 
 
@@ -88,59 +86,29 @@ def _free_price_button(ui, frame, card):
     return None
 
 
-def _text_mask(image, *, bright):
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    mask = (gray >= 175 if bright else gray <= 135).astype(np.uint8)
-    x, y, width, height = cv2.boundingRect(mask)
-    if width < 9 or height < 8:
+def _confirm_amount(ui, frame):
+    currency = _bright_match(ui, "free_pack_dialog_currency", frame, DIALOG_PRICE)
+    if not currency:
         return None
-    trimmed = mask[y:y + height, x:x + width] * 255
-    return cv2.resize(trimmed, (120, 30), interpolation=cv2.INTER_LINEAR)
-
-
-def _label_matches(name, image, *, bright, reference_bright, thickness, threshold):
-    label = _text_mask(image, bright=bright)
-    if label is None:
-        return False
-    reference = _text_mask(template(name), bright=reference_bright)
-    if thickness > 1:
-        reference = cv2.dilate(reference, np.ones((thickness, thickness), np.uint8))
-    label = cv2.GaussianBlur(label, (0, 0), 2)
-    reference = cv2.GaussianBlur(reference, (0, 0), 2)
-    return cv2.matchTemplate(label, reference, cv2.TM_CCOEFF_NORMED)[0, 0] >= threshold
-
-
-def _confirm_button(frame):
-    x, y, width, height = DIALOG_PURCHASE
-    label = frame[y:y + height, x:x + width]
-    blue, green, red = np.moveaxis(label, -1, 0)
-    yellow = (blue < 90) & (green >= 130) & (red >= 210)
-    if np.mean(yellow) < 0.52:
+    left, top, width, height = currency
+    amount_left = left + width
+    amount_width = DIALOG_PRICE[0] + DIALOG_PRICE[2] - amount_left
+    if amount_width <= 0:
         return None
-    if _label_matches("free_pack_purchase_label", label, bright=False, reference_bright=True,
-                      thickness=1, threshold=0.88):
-        return DIALOG_PURCHASE
-    return None
-
-
-def _zero_dmm(frame):
-    # 双重核对 DMM ポイント标签，再读取价目栏内从标签到右缘的完整数字。
-    for name, region, thickness, threshold in (
-        ("free_pack_dmm_letters", DIALOG_DMM, 3, 0.85),
-        ("free_pack_dmm_points", DIALOG_POINTS, 4, 0.78),
-    ):
-        x, y, width, height = region
-        if not _label_matches(name, frame[y:y + height, x:x + width], bright=True, reference_bright=False,
-                              thickness=thickness, threshold=threshold):
-            return False
-    return read_number(frame, DIALOG_AMOUNT, min_height=10) == 0
+    # 价目栏右对齐。无论 DMM 标签如何左移，按实际位置读取后面的全部数字。
+    return read_number(frame, (amount_left, top, amount_width, height), min_height=10)
 
 
 def _confirm_purchase(ui):
-    frame = ui.navigate(lambda _: None, _confirm_button, description="商店购买确认窗", timeout=12)
-    buy = _confirm_button(frame)
-    product = _bright_match(ui, "free_pack_card", frame, DIALOG_PRODUCT, threshold=0.88)
-    if buy and product and _zero_dmm(frame):
+    frame = ui.navigate(
+        lambda _: None,
+        lambda frame: _bright_match(ui, "free_pack_dialog_title", frame, DIALOG_TITLE),
+        description="商店购买确认窗",
+        timeout=12,
+    )
+    product = _bright_match(ui, "free_pack_dialog_product", frame, DIALOG_PRODUCT)
+    buy = ui.find("free_pack_dialog_purchase", frame, region=DIALOG_PURCHASE)
+    if product and buy and _confirm_amount(ui, frame) == 0:
         ui.click_box(buy)
         return
     cancel = ui.find("free_pack_dialog_cancel", frame, region=DIALOG_CANCEL, threshold=0.87)

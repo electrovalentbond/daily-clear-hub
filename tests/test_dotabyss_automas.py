@@ -274,30 +274,40 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             import numpy as np
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
-                from battles import free_pack, numbers
+                from battles import common, free_pack, numbers
         except ImportError as exc:
             self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
 
         glyphs = numbers._number_glyphs()
-        x, y, _, _ = free_pack.DIALOG_AMOUNT
-        buy = (714, 635, 53, 27)
-        for amount, product, can_claim in (("0", True, True), ("500", True, False), ("0", False, False)):
-            with self.subTest(amount=amount, product=product):
+        for amount, product, currency, can_claim in (
+            ("0", True, True, True),
+            ("500", True, True, False),
+            ("0", False, True, False),
+            ("0", True, False, False),
+        ):
+            with self.subTest(amount=amount, product=product, currency=currency):
                 frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                anchors = [("title", 557, 30), ("purchase", 653, 630), ("cancel", 449, 630)]
+                if product:
+                    anchors.append(("product", 497, 86))
+                if currency:
+                    anchors.append(("currency", 889 - 16 * (len(amount) - 1), 574))
+                for name, x, y in anchors:
+                    template = common.template(f"free_pack_dialog_{name}")
+                    height, width = template.shape[:2]
+                    frame[y:y + height, x:x + width] = template
                 for index, digit in enumerate(amount):
-                    left = x + 4 + index * 16
-                    frame[y + 4:y + 20, left:left + 12] = glyphs[digit][..., None] * 255
-                ui = Mock()
-                ui.navigate.return_value = frame
-                ui.find.return_value = None
-                with patch.object(free_pack, "_confirm_button", return_value=buy), patch.object(
-                    free_pack, "_label_matches", return_value=True,
-                ), patch.object(free_pack, "_bright_match", return_value=product):
+                    left = 1067 - 16 * (len(amount) - 1 - index)
+                    frame[579:595, left:left + 12] = glyphs[digit][..., None] * 255
+
+                device = Mock()
+                device.screenshot.return_value = frame
+                with patch.object(common, "sleep"):
                     if can_claim:
-                        free_pack._confirm_purchase(ui)
-                        ui.click_box.assert_called_once_with(buy)
+                        free_pack._confirm_purchase(common.BattleUI(device))
+                        device.click.assert_called_once_with(741, 649)
                     else:
                         with self.assertRaises(free_pack.BattleError) as error:
-                            free_pack._confirm_purchase(ui)
+                            free_pack._confirm_purchase(common.BattleUI(device))
                         self.assertEqual(error.exception.status, "blocked")
-                        ui.click_box.assert_not_called()
+                        device.click.assert_called_once_with(537, 649)
