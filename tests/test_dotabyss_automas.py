@@ -415,11 +415,11 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         except ImportError as exc:
             self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
 
-        for submitted, status, effects, result, calls in (
-            (False, "wrong_scene", [None, "done"], "done", 2),
-            (True, "wrong_scene", [None], "wrong_scene", 1),
-            (False, "defeat", [None], "defeat", 1),
-            (True, "failed", [None], "failed", 1),
+        for submitted, status, effects, result, calls, home_calls in (
+            (False, "wrong_scene", [None, "done"], "done", 2, 2),
+            (True, "wrong_scene", [None], "wrong_scene", 1, 0),
+            (False, "defeat", [None], "defeat", 1, 1),
+            (True, "failed", [None], "failed", 1, 0),
         ):
             with self.subTest(submitted=submitted, status=status):
                 effects[0] = BattleError("场景回放", status=status)
@@ -428,7 +428,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 with patch.object(self.job, "import_module", return_value=SimpleNamespace(run=run)):
                     self.assertEqual(self.job.run_local_task("adventure_intercept", ui, Mock()), result)
                 self.assertEqual(run.call_count, calls)
-                self.assertEqual(ui.home.call_count, calls)
+                self.assertEqual(ui.home.call_count, home_calls)
 
         ui = SimpleNamespace(submitted=True, home=Mock(side_effect=BattleError("主页未打开")))
         task = SimpleNamespace(run=Mock(return_value="skipped"))
@@ -437,6 +437,25 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             self.assertEqual(self.job.run_local_task("daily_pack", ui, report), "skipped")
         task.run.assert_called_once_with(ui)
         report.assert_called_once_with("返回主城失败（主页未打开）")
+
+    def test_final_failure_stays_visible_until_automas_captures_it(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles.common import BattleError
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        run = Mock(side_effect=BattleError("探索入口仍未识别", status="wrong_scene"))
+        ui = SimpleNamespace(submitted=False, home=Mock())
+        report = Mock()
+        with (
+            patch.object(self.job, "import_module", return_value=SimpleNamespace(run=run)),
+            patch.object(self.job, "save_failure_frame") as save,
+        ):
+            self.assertEqual(self.job.run_local_task("expedition", ui, report, record_failure=True), "wrong_scene")
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(save.call_args_list, [call("expedition", ui, report)] * 2)
+        ui.home.assert_called_once_with()
 
     def test_capture_parks_the_cursor_before_reading_a_hovered_screen(self):
         try:

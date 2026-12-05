@@ -20,9 +20,10 @@ DETAIL_CLOSE = (1185, 17, 49, 61)
 DETAIL_BALANCES = ((959, 565, 75, 38), (1146, 567, 67, 33))
 SKIP_PROMPT = (370, 73, 540, 56)
 SKIP_BALANCES = ((595, 342, 79, 34), (763, 342, 81, 34))
+SKIP_UNIT_PRICE = (728, 189, 41, 24)
+SKIP_COUNT_LINE = (522, 234, 165, 37)
 SKIP_CONFIRM = (634, 624, 224, 66)
-SKIP_MAX = (885, 268, 1, 1)
-SKIP_SLIDER_END = (735, 275, 47, 38)
+SKIP_MAX = (843, 224, 93, 88)
 
 
 def _positions(ui, name, frame, region, *, axis, threshold=0.90):
@@ -203,8 +204,8 @@ def _settle_event(ui, previous_stamina):
     return ui.navigate(close_result, spent, description="镜影回廊结果和扣除后的体力", timeout=25)
 
 
-def _balances(frame, regions):
-    before, after = (read_number(frame, region, cutoff=0.70) for region in regions)
+def _balances(frame, regions, *, cutoff=0.70):
+    before, after = (read_number(frame, region, cutoff=cutoff) for region in regions)
     if before is not None and after is not None and before > after:
         return before, after
     return None
@@ -223,6 +224,44 @@ def _skip_visible(ui, frame):
     return ui.find_bright("event_skip_stamina", frame, region=SKIP_PROMPT)
 
 
+def _skip_counts(ui, frame):
+    if not _skip_visible(ui, frame):
+        return None
+    label = ui.find("event_skip_count_label", frame, region=SKIP_COUNT_LINE)
+    if not label:
+        return None
+    first = label[0] + label[2]
+    slash = ui.find("event_skip_count_slash", frame, region=(first, 242, 82, 23), threshold=0.94)
+    if not slash or slash[0] <= first:
+        return None
+    second = slash[0] + slash[2]
+    if second >= 756:
+        return None
+    selected = read_number(frame, (first, 239, slash[0] - first, 24), cutoff=0.75, min_height=9)
+    maximum = read_number(frame, (second, 242, 756 - second, 22), cutoff=0.75, min_height=9)
+    if selected and maximum and selected <= maximum:
+        return selected, maximum
+    return None
+
+
+def _skip_spend(ui, frame, cost):
+    counts = _skip_counts(ui, frame)
+    if not counts or counts[0] != counts[1]:
+        return None
+    x, y, width, height = SKIP_UNIT_PRICE
+    # 单次体力消耗是浅底深字，反色后读取完整数值。
+    unit_price = read_number(255 - frame[y:y + height, x:x + width], (0, 0, width, height), min_height=10)
+    if unit_price != cost:
+        return None
+    expected_spend = counts[0] * cost
+    # 跳过框的大字体需要保留较暗的笔画，任何候选余额均须满足完整扣减公式。
+    for cutoff in (0.60, 0.70):
+        balance = _balances(frame, SKIP_BALANCES, cutoff=cutoff)
+        if balance and balance[0] - balance[1] == expected_spend:
+            return counts, balance
+    return None
+
+
 def _yellow_button(ui, name, frame, region):
     box = ui.find(name, frame, region=region)
     if box:
@@ -239,27 +278,29 @@ def _sweep_stage(ui, cost):
             return ui.find_bright("event_detail_skip", frame, region=DETAIL_BUTTONS)
         return None
 
-    def balances(frame):
-        if _skip_visible(ui, frame):
-            current = _balances(frame, SKIP_BALANCES)
-            if current and (current[0] - current[1]) % cost == 0:
-                return current
+    def max_button(frame):
+        counts = _skip_counts(ui, frame)
+        if counts and counts[0] < counts[1]:
+            return ui.find_bright("event_skip_max", frame, region=SKIP_MAX)
         return None
 
     def maximum_selected(frame):
-        current = balances(frame)
-        if current and (current[1] < cost or ui.find("event_skip_slider_end", frame, region=SKIP_SLIDER_END)):
-            return current
-        return None
+        counts = _skip_counts(ui, frame)
+        return counts is not None and counts[0] == counts[1]
 
     ui.navigate(open_skip, lambda frame: _skip_visible(ui, frame), description="镜影回廊体力跳过弹窗",
                 offsets=((0, 0), (-34, 0), (34, 0)))
-    frame = ui.navigate(lambda frame: SKIP_MAX if balances(frame) else None, maximum_selected,
-                        description="镜影回廊最大跳过次数", offsets=((0, 0), (-8, 0), (8, 0)))
-    selected = maximum_selected(frame)
+    ui.navigate(max_button, maximum_selected,
+                description="镜影回廊最大跳过次数", offsets=((0, 0), (-8, 0), (8, 0)))
+    frame = ui.navigate(lambda _: None, lambda frame: _skip_spend(ui, frame, cost),
+                        description="镜影回廊最大跳过次数的体力扣除", timeout=6)
+    selected = _skip_spend(ui, frame, cost)
 
     def confirm(frame):
-        if selected and maximum_selected(frame) == selected:
+        current = _skip_spend(ui, frame, cost)
+        # 等待期间自然回复 1 点仍是同一笔扣除，余额下降则不重试提交。
+        if (selected and current and current[0] == selected[0]
+                and 0 <= current[1][0] - selected[1][0] <= 1):
             return _yellow_button(ui, "event_skip_confirm", frame, SKIP_CONFIRM)
         return None
 

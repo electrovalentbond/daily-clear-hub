@@ -18,6 +18,7 @@ DETAIL = "exploration_detail"
 DETAIL_HEADER = (520, 12, 250, 62)
 REWARD_HEADER = (0, 89, 1280, 37)
 ENTRY = (974, 472, 290, 68)
+ENTRY_TAP = (1060, 470, 124, 48)
 NOTICE = (60, 210, 158, 397)
 SKIP_PROMPT = (470, 215, 340, 80)
 SKIP_COUNT = (550, 300, 177, 33)
@@ -34,18 +35,23 @@ def _team_tab(ui, frame):
 def _list_entry(ui, frame):
     if not ui.find_bright(TEAM, frame, region=HEADER):
         return None
-    if button := ui.find("exploration_entry", frame, region=ENTRY, threshold=.84):
-        return button
+    if ui.find("exploration_entry", frame, region=ENTRY, threshold=.84):
+        return ENTRY_TAP
     if not ui.find("exploration_quest_notice", frame, region=NOTICE, threshold=.84):
         return None
-    # The attraction banner can animate behind the dark, fixed 探索クエスト text.
+    # The banner pulses in size. Match its caption at neighboring scales and keep the tap
+    # inside the shared interior so the same control remains stable across frames.
     x, y, w, h = ENTRY
-    panel = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
+    panel = (cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY) < 125).astype(np.uint8)
     text = cv2.cvtColor(template("exploration_entry_text"), cv2.COLOR_BGR2GRAY)
-    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(
-        (panel < 125).astype(np.uint8), (text < 125).astype(np.uint8), cv2.TM_CCOEFF_NORMED
-    ))
-    return (x + left, y + top, text.shape[1], text.shape[0]) if score >= .82 else None
+    for percent in range(90, 111, 2):
+        scale = percent / 100
+        caption = cv2.resize(text, None, fx=scale, fy=scale,
+                             interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        scores = cv2.matchTemplate(panel, (caption < 125).astype(np.uint8), cv2.TM_CCOEFF_NORMED)
+        if scores.max() >= .82:
+            return ENTRY_TAP
+    return None
 
 
 def _list_ready(ui, frame):

@@ -34,8 +34,12 @@ def run_local_task(task, ui, report, *, record_failure=False):
             report(str(exc))
             if record_failure:
                 save_failure_frame(task, ui, report)
-            recovered = recover_home(ui, report)
-            if attempt or exc.status != "wrong_scene" or ui.submitted or not recovered:
+            if exc.status == "defeat":
+                recover_home(ui, report)
+                return exc.status
+            # Keep the final failure visible for AUTO-MAS's own screenshot. The next
+            # task returns home if it does not recognize the current scene.
+            if attempt or exc.status != "wrong_scene" or ui.submitted or not recover_home(ui, report):
                 return exc.status
             report("已返回主城，重新进入本项任务")
         else:
