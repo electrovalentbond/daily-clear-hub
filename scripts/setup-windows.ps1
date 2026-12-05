@@ -412,8 +412,8 @@ function Prepare-DotAbyss {
     $Project = Split-Path -Parent (Install-ArchiveRelease $Releases.dotabyss)
     $Python = Get-ProjectPython $Project
     Invoke-CheckedNative $Python @(
-        '-m', 'pip', 'install', '--disable-pip-version-check', '-r', (Join-Path $Project 'requirements.txt'),
-        'maafw==5.16.1'
+        '-m', 'pip', 'install', '--disable-pip-version-check',
+        'maafw==5.16.1', 'numpy==2.4.6', 'opencv-python==4.13.0.92'
     )
 
     $AdapterSource = Join-Path $HubRoot 'integrations\dotabyss-automas'

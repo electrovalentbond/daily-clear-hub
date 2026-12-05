@@ -150,14 +150,10 @@ class BattleUI:
             return "intro", skip
         return None
 
-    def resume_startup(self, frame):
-        # Let legacy reward tasks handle any game scene already open.
-        if self._startup_prompt(frame):
-            self.home()
-
     def home_visible(self, frame):
         box = self.find("common_home_active", frame, region=HOME_NAV)
-        if not box:
+        # Mission pages can retain the highlighted home tab below their own back button.
+        if not box or self.find("common_back", frame, region=BACK_BUTTON):
             return False
         x, y, w, h = box
         # Template correlation can still match a tab dimmed by a modal.

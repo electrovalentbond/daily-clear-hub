@@ -2,8 +2,8 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.2.1",
-    "description": "游戏窗口设为 1280×720。战斗日常使用本地截图识别，领取类任务需要在 MaaDotAbyss 配置支持图片输入的模型。",
+    "version": "1.3.0",
+    "description": "使用 1280×720 的日文 DMM 游戏窗口。启动、领奖和战斗均使用本地截图识别。",
     "controller": [
         {
             "name": "Win32Front",
@@ -56,13 +56,13 @@
             "name": "DotAbyssIdleReward",
             "label": "领取挂机奖励",
             "entry": "DotAbyssIdleReward",
-            "description": "领取放置宝箱。上游可能确认装备自动分解，使用前请核对游戏设置。"
+            "description": "领取挂机宝箱，按游戏中已有的装备自动分解设置处理结算。"
         },
         {
             "name": "DotAbyssFreePack",
             "label": "领取每日免费礼包",
             "entry": "DotAbyssFreePack",
-            "description": "领取商店里的 0 DMM 点数礼包，首次请监督执行。"
+            "description": "核对礼包名称和 0 DMM 点数后领取每日免费礼包。"
         },
         {
             "name": "DotAbyssForces",

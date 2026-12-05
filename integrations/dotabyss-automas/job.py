@@ -9,26 +9,23 @@ from importlib import import_module
 from pathlib import Path
 
 
-BATTLE_MODULES = {
-    "adventure_forces": "faction",
-    "adventure_intercept": "interception",
-    "expedition": "exploration",
-    "mirror_corridor": "event",
+TASK_HANDLERS = {
+    "claim_gifts_new": ("claims", "claim_gifts"),
+    "claim_missions": ("claims", "claim_missions"),
+    "claim_idle_reward": ("idle", "run"),
+    "daily_pack": ("free_pack", "run"),
+    "adventure_forces": ("faction", "run"),
+    "adventure_intercept": ("interception", "run"),
+    "expedition": ("exploration", "run"),
+    "mirror_corridor": ("event", "run"),
 }
 
-WIN32_GUIDANCE = (
-    "当前控制方式只支持截图与前台点击。请按画面操作，使用 click、skip、wait、wait_stable 或 report；"
-    "界面树和自动连打程序不可用，不能调用 auto、observe 或 click_path。"
-    "若起始画面还在加载，请等待。若确认是已登录的游戏标题页，只点击明确的开始或轻触提示，进入主页后执行任务。"
-    "若需要从 DMM 登录、输入验证码或完成首次教程，请报告失败。"
-    "只确认本任务目标所需的操作。遇到任何收费或恢复次数窗口时取消。"
-)
 
-
-def run_battle_task(task, ui, report):
+def run_local_task(task, ui, report):
     from battles.common import BattleError
 
-    run = import_module(f"battles.{BATTLE_MODULES[task]}").run
+    module, handler = TASK_HANDLERS[task]
+    run = getattr(import_module(f"battles.{module}"), handler)
     try:
         status = run(ui)
         ui.home()
@@ -75,9 +72,7 @@ def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
         if task == "prepare_home":
             ui.home()
             return "done"
-        if task in BATTLE_MODULES:
-            return run_battle_task(task, ui, report)
-        ui.resume_startup(frame)
+        return run_local_task(task, ui, report)
     except BattleError as exc:
         report(str(exc))
         return exc.status
@@ -85,33 +80,6 @@ def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
         return "window"
     except ImportError:
         return "setup"
-
-    try:
-        from dotabyss_agent.brain import Brain
-        from dotabyss_agent.runner import run_selected
-        from openai import OpenAIError
-    except (ImportError, OSError):
-        return "setup"
-
-    class Win32Brain(Brain):
-        def decide(self, task_prompt, knowledge, history, frame_bgr, supplement=""):
-            guidance = WIN32_GUIDANCE
-            if task != "claim_idle_reward":
-                guidance += "出现装备自动分解确认时取消并报告失败。"
-            if supplement:
-                guidance = f"{supplement}\n{guidance}"
-            return super().decide(task_prompt, knowledge, history, frame_bgr, supplement=guidance)
-
-    try:
-        brain = Win32Brain()
-    except (KeyError, OSError, ValueError, OpenAIError):
-        return "model"
-
-    results = run_selected([task], update_knowledge=False, log=lambda message: None,
-                           _device=device, _brain=brain)
-    if len(results) != 1 or results[0].get("task") != task:
-        return "error"
-    return results[0].get("status", "error")
 
 
 def main() -> None:

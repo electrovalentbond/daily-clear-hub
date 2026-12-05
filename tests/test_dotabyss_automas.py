@@ -44,7 +44,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             tasks[row["name"]] = action["custom_action_param"]["task"]
         self.assertEqual(set(tasks.values()), self.agent.TASKS)
         self.assertEqual(len(tasks), 9)
-        self.assertEqual(set(self.agent.BATTLE_TASKS), set(self.job.BATTLE_MODULES))
+        self.assertEqual(self.agent.TASKS, {self.agent.STARTUP_TASK, *self.job.TASK_HANDLERS})
         self.assertEqual(interface["task"][0]["name"], "DotAbyssPrepareHome")
         self.assertTrue(interface["task"][0]["default_check"])
         self.assertEqual(
@@ -118,14 +118,11 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                     else:
                         self.assertEqual(self.agent.execute_task(context, "claim_missions"), expected)
 
-    def test_job_uses_only_the_bound_dmm_window_and_does_not_copy_model_output(self):
+    def test_all_tasks_run_on_the_selected_window_without_the_model_runner(self):
         class DeviceError(RuntimeError):
             pass
 
         class BattleError(RuntimeError):
-            pass
-
-        class Brain:
             pass
 
         class GameDevice:
@@ -148,25 +145,25 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             SimpleNamespace(hwnd=333, class_name="Chrome_WidgetWin_1", window_name="ドットアビスX"),
             SimpleNamespace(hwnd=444, class_name="UnityWndClass", window_name="ドットアビス"),
         ]
-        startup = Mock()
         home = Mock()
-        calls = Mock()
-        calls.attach_mock(startup, "startup")
-        run_selected = Mock(return_value=[{"task": "claim_gifts_new", "status": "done", "detail": "secret"}])
-        calls.attach_mock(run_selected, "run_selected")
         fake_modules = {
             "battles.common": SimpleNamespace(
                 BattleError=BattleError,
-                BattleUI=lambda device: SimpleNamespace(device=device, resume_startup=startup, home=home),
+                BattleUI=lambda device: SimpleNamespace(device=device, home=home),
             ),
-            "dotabyss_agent.brain": SimpleNamespace(Brain=Brain),
             "dotabyss_agent.device": SimpleNamespace(
                 GameDevice=GameDevice, DeviceError=DeviceError,
                 Toolkit=SimpleNamespace(find_desktop_windows=lambda: windows),
             ),
-            "dotabyss_agent.runner": SimpleNamespace(run_selected=run_selected),
-            "openai": SimpleNamespace(OpenAIError=RuntimeError),
+            "dotabyss_agent.brain": None,
+            "dotabyss_agent.runner": None,
+            "openai": None,
         }
+        handlers = {}
+        for task, (module, function) in self.job.TASK_HANDLERS.items():
+            handler = Mock(return_value="done")
+            setattr(fake_modules.setdefault(f"battles.{module}", SimpleNamespace()), function, handler)
+            handlers[task] = handler
         with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, fake_modules), patch.object(
             sys, "path", sys.path.copy(),
         ):
@@ -176,20 +173,17 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             self.assertEqual(json.loads(result.read_text(encoding="utf-8")), {
                 "task": "claim_gifts_new", "status": "done",
             })
+            handlers["claim_gifts_new"].assert_called_once()
+            self.assertEqual(handlers["claim_gifts_new"].call_args.args[0].device.hwnd, 222)
             self.assertEqual(self.job.task_status("claim_gifts_new", 333), "window")
-            with patch.dict(sys.modules, {"dotabyss_agent.brain": None, "openai": None}):
-                self.assertEqual(self.job.task_status("prepare_home", 444), "done")
-            with patch.object(self.job, "run_battle_task", return_value="skipped") as local:
-                self.assertEqual(self.job.task_status("mirror_corridor", 444), "skipped")
-                self.assertEqual(local.call_args.args[1].device.hwnd, 444)
-        run_selected.assert_called_once()
-        home.assert_called_once_with()
-        startup.assert_called_once_with(SimpleNamespace(shape=(720, 1280, 3)))
-        self.assertEqual([item[0] for item in calls.mock_calls], ["startup", "run_selected"])
-        self.assertEqual(run_selected.call_args.args, (["claim_gifts_new"],))
-        self.assertEqual(run_selected.call_args.kwargs["_device"].hwnd, 222)
-        self.assertIsInstance(run_selected.call_args.kwargs["_brain"], Brain)
-        self.assertFalse(run_selected.call_args.kwargs["update_knowledge"])
+            self.assertEqual(self.job.task_status("prepare_home", 444), "done")
+            for task, handler in handlers.items():
+                if task != "claim_gifts_new":
+                    with self.subTest(task=task):
+                        self.assertEqual(self.job.task_status(task, 444), "done")
+                        handler.assert_called_once()
+                        self.assertEqual(handler.call_args.args[0].device.hwnd, 444)
+        self.assertEqual(home.call_count, len(handlers) + 1)
 
     def test_startup_dismisses_each_login_reward_before_the_calendar_skip(self):
         try:
@@ -218,6 +212,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             receipt,
             frame(skip),
             frame(home, ("common_exit_title", 562, 198), ("common_exit_cancel", 443, 455)),
+            frame(home, ("common_back", 14, 12)),
             frame(home),
         ]
         device = Mock()
@@ -230,10 +225,10 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             elapsed += seconds
 
         with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance):
-            common.BattleUI(device).resume_startup(screens[0])
+            common.BattleUI(device).home()
 
         self.assertEqual(device.click.call_args_list, [
-            call(744, 480), call(642, 520), call(642, 520), call(1215, 31), call(537, 481),
+            call(744, 480), call(642, 520), call(642, 520), call(1215, 31), call(537, 481), call(48, 36),
         ])
 
     def test_navigation_retries_an_ignored_click_and_waits_through_loading(self):
@@ -273,3 +268,36 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertEqual(result, "detail")
         self.assertEqual(device.click.call_args_list, [call(50, 30), call(50, 30)])
         self.assertGreaterEqual(click_times[1] - click_times[0], 2)
+
+    def test_free_pack_confirms_only_matching_product_at_zero_dmm_points(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import free_pack, numbers
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        glyphs = numbers._number_glyphs()
+        x, y, _, _ = free_pack.DIALOG_AMOUNT
+        buy = (714, 635, 53, 27)
+        for amount, product, can_claim in (("0", True, True), ("500", True, False), ("0", False, False)):
+            with self.subTest(amount=amount, product=product):
+                frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                for index, digit in enumerate(amount):
+                    left = x + 4 + index * 16
+                    frame[y + 4:y + 20, left:left + 12] = glyphs[digit][..., None] * 255
+                ui = Mock()
+                ui.navigate.return_value = frame
+                ui.find.return_value = None
+                with patch.object(free_pack, "_confirm_button", return_value=buy), patch.object(
+                    free_pack, "_label_matches", return_value=True,
+                ), patch.object(free_pack, "_bright_match", return_value=product):
+                    if can_claim:
+                        free_pack._confirm_purchase(ui)
+                        ui.click_box.assert_called_once_with(buy)
+                    else:
+                        with self.assertRaises(free_pack.BattleError) as error:
+                            free_pack._confirm_purchase(ui)
+                        self.assertEqual(error.exception.status, "blocked")
+                        ui.click_box.assert_not_called()

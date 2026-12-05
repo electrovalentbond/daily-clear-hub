@@ -19,27 +19,27 @@ BATTLE_TASKS = {
     "expedition": "探索任务",
     "mirror_corridor": "活动清体力",
 }
-LOCAL_TASKS = {STARTUP_TASK: "清理启动弹窗", **BATTLE_TASKS}
-CONTINUE_AFTER_DEFEAT = {"adventure_forces", "adventure_intercept"}
-TASKS = {
-    "claim_idle_reward",
-    "claim_gifts_new",
-    "daily_pack",
-    "claim_missions",
-    *LOCAL_TASKS,
+LOCAL_TASKS = {
+    STARTUP_TASK: "清理启动弹窗",
+    "claim_idle_reward": "领取挂机奖励",
+    "claim_gifts_new": "领取礼物",
+    "daily_pack": "领取每日免费礼包",
+    "claim_missions": "领取任务奖励",
+    **BATTLE_TASKS,
 }
+CONTINUE_AFTER_DEFEAT = {"adventure_forces", "adventure_intercept"}
+TASKS = set(LOCAL_TASKS)
 TASK_STATUS = {
-    "done": "上游报告完成",
-    "skipped": "上游报告跳过",
+    "done": "执行完成",
+    "skipped": "跳过",
     "blocked": "游戏阻止了任务，请检查窗口内的提示和连接状态",
     "defeat": "战斗失败",
-    "failed": "上游报告失败，请检查游戏界面与模型配置",
-    "incomplete": "上游达到执行上限，任务未完成",
-    "partial": "上游报告部分完成，请查看仍未完成的游戏项目",
+    "failed": "未完成，请检查当前游戏画面",
+    "incomplete": "达到执行上限，任务未完成",
+    "partial": "部分完成，请查看仍未完成的游戏项目",
     "wrong_scene": "游戏不在预期界面，请回到游戏主页后重试",
-    "error": "上游执行异常，请检查游戏与模型配置",
-    "setup": "上游依赖未就绪，请重新运行 setup-windows.ps1 -Games dotabyss",
-    "model": "未读到有效的本机模型配置，请打开安装脚本输出的 dotabyss project 中的 MaaDotAbyss，保存多模态模型并设为主力",
+    "error": "执行异常，请检查游戏与本机安装",
+    "setup": "本机依赖未就绪，请重新运行 setup-windows.ps1 -Games dotabyss",
     "window": "无法连接已选的 DMM 游戏窗口，请打开游戏并保持在桌面上",
     "resolution": "请在游戏内将窗口分辨率设为 1280×720",
 }
@@ -54,8 +54,7 @@ def installed_paths() -> tuple[Path, Path]:
         raise ValueError("无法读取本机安装路径，请重新安装 Dot Abyss 接入并同步来源") from exc
     if not (
         hub.is_absolute() and (hub / "core" / "scheduler.py").is_file()
-        and upstream.is_absolute() and (upstream / "dotabyss_agent" / "runner.py").is_file()
-        and (upstream / "tasks" / "daily.yaml").is_file()
+        and upstream.is_absolute() and (upstream / "dotabyss_agent" / "device.py").is_file()
         and (upstream / ".venv" / "Scripts" / "python.exe").is_file()
     ):
         raise ValueError("找不到 Hub、MaaDotAbyss 源码或其 Python 环境，请重新安装并同步来源")
@@ -83,7 +82,7 @@ def execute_task(context, task: str) -> str:
     with TemporaryDirectory(prefix="daily-clear-dotabyss-") as directory:
         result_path = Path(directory) / "result.json"
         command = [str(python), "-I", "-B", "-X", "utf8", str(JOB), task, str(hwnd), str(result_path)]
-        # Raw upstream output can contain model responses or connection information.
+        # Read the local job's structured result instead of its native framework output.
         code = run_command(
             command, upstream, timeout,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -92,14 +91,14 @@ def execute_task(context, task: str) -> str:
         try:
             result = json.loads(result_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise ValueError(f"MaaDotAbyss 没有返回任务结果（退出码 {code}）") from exc
+            raise ValueError(f"Dot Abyss 没有返回任务结果（退出码 {code}）") from exc
     if not isinstance(result, dict) or result.get("task") != task:
-        raise ValueError("MaaDotAbyss 返回的任务结果与当前任务不符")
+        raise ValueError("Dot Abyss 返回的任务结果与当前任务不符")
     status = result.get("status")
     if not isinstance(status, str) or status not in TASK_STATUS:
-        raise ValueError("MaaDotAbyss 返回未知的任务状态")
+        raise ValueError("Dot Abyss 返回未知的任务状态")
     if code != 0 and status in {"done", "skipped", "defeat"}:
-        raise ValueError(f"MaaDotAbyss 未正常退出（退出码 {code}）")
+        raise ValueError(f"Dot Abyss 未正常退出（退出码 {code}）")
     detail = result.get("detail")
     if isinstance(detail, str) and detail:
         print(f"{LOCAL_TASKS.get(task, task)}：{detail[:400]}", flush=True)
@@ -139,13 +138,6 @@ class DailyClearDotAbyss(CustomAction):
             print(f"[ERROR] {BATTLE_TASKS[task]}战斗失败，继续执行后续日常", flush=True)
             return True
         message = TASK_STATUS[status]
-        if task in LOCAL_TASKS:
-            message = {
-                "done": "执行完成",
-                "skipped": "跳过",
-                "failed": "未完成，请检查当前游戏画面",
-                "error": "执行异常，请检查游戏与本机安装",
-            }.get(status, message)
         if task == STARTUP_TASK and status == "done":
             message = "已进入主城"
         print(f"Dot Abyss 任务 {LOCAL_TASKS.get(task, task)}，{message}", flush=True)
