@@ -22,7 +22,6 @@ GIFT_PROGRESS = ((44, 89, 544, 46), GIFT_COUNTER)
 MISSION_ENTRY = (1170, 406, 82, 83)
 MISSION_TITLE = (89, 8, 180, 58)
 MISSION_BULK = (991, 516, 263, 107)
-MISSION_PROGRESS = ((610, 77, 617, 449),)
 # The same receipt is vertically centered at different heights as its item count changes.
 RECEIPT_TITLE = (473, 30, 329, 240)
 RECEIPT_BODY = (389, 86, 505, 220)
@@ -120,16 +119,45 @@ def _open_gift_tab(ui, name, region, description):
     return ui.navigate(button, arrived, description=f"礼物盒 {description}")
 
 
-def _mission_controls(ui, frame):
+def _mission_back(ui, frame, *, behind_receipt=False):
     back = ui.find("common_back", frame, region=BACK_BUTTON)
-    if not back or not _visible_close(frame, back):
+    if not back or (not behind_receipt and not _visible_close(frame, back)):
         return None
     # The white title overlays the city, whose artwork can change with the map position.
-    header = (_pixels(frame, MISSION_TITLE).min(axis=2) > 175).astype(np.uint8)
+    light = 75 if behind_receipt else 175
+    header = (_pixels(frame, MISSION_TITLE).min(axis=2) > light).astype(np.uint8)
     title = (template("claims_mission_title").min(axis=2) > 175).astype(np.uint8)
-    if cv2.matchTemplate(header, title, cv2.TM_CCOEFF_NORMED).max() < .86:
-        return None
-    return _bulk_controls(ui, frame, MISSION_BULK, back)
+    return back if cv2.matchTemplate(header, title, cv2.TM_CCOEFF_NORMED).max() >= .86 else None
+
+
+def _mission_controls(ui, frame):
+    back = _mission_back(ui, frame)
+    return _bulk_controls(ui, frame, MISSION_BULK, back) if back else None
+
+
+def _mission_proof(ui, frame):
+    # Reward art and the city animate while the controls and mission captions stay put.
+    rows = {}
+    for top in range(140, 525, 74):
+        button = ui.find("claims_mission_item", frame, region=(1095, top, 131, min(106, 525 - top)),
+                         threshold=.88)
+        if button and _gold_button(frame, button):
+            _, y, _, _ = button
+            caption = cv2.cvtColor(frame[y - 51:y - 22, 620:930], cv2.COLOR_BGR2GRAY)
+            rows[y] = (caption < 110).tobytes()
+
+    tabs = []
+    for left in range(609, 1130, 160):
+        blue, green, red = np.median(frame[90:115, left + 20:left + 35], axis=(0, 1))
+        selected = blue >= 150 and green >= 100 and red <= 105
+        badge_blue, badge_green, badge_red = cv2.split(frame[69:91, left + 7:left + 37])
+        pending = np.count_nonzero((badge_red >= 180) & (badge_green <= 120) & (badge_blue <= 145)) >= 10
+        tabs.append((bool(selected), pending))
+    return (tuple(tabs), tuple(sorted(rows.items()))) if rows or any(pending for _, pending in tabs) else None
+
+
+def _gift_proof(frame):
+    return tuple(_pixels(frame, region).tobytes() for region in GIFT_PROGRESS)
 
 
 def _receipt_ok(ui, frame):
@@ -158,6 +186,7 @@ def _claim_result(ui, controls, description, proof):
     started = monotonic()
     disabled_since = None
     submit = ClickRetry(ui, submit=True)
+    before = None
     while monotonic() < started + 12:
         frame = ui.capture()
         if ui.close_overlays(frame):
@@ -171,10 +200,12 @@ def _claim_result(ui, controls, description, proof):
                 description=f"{description}结算后的列表",
             )
         panel = controls(ui, frame)
-        button = panel[1] if panel and all(
-            np.array_equal(_pixels(frame, region), before) for region, before in proof
-        ) else None
-        submit.step(button)
+        button = panel[1] if panel else None
+        if not submit.clicks:
+            if submit.step(button):
+                before = proof(frame)
+        else:
+            submit.step(button if button and before is not None and proof(frame) == before else None)
         if panel and panel[1] is None:
             now = monotonic()
             if disabled_since is None:
@@ -184,10 +215,10 @@ def _claim_result(ui, controls, description, proof):
         else:
             disabled_since = None
         sleep(.25)
-    raise BattleError(f"点击{description}后未确认领取结果")
+    raise BattleError(f"未能确认{description}的领取结果（点击 {submit.clicks} 次）")
 
 
-def _claim_all(ui, frame, controls, *, max_claims, description, proof_regions):
+def _claim_all(ui, frame, controls, *, max_claims, description, proof):
     for claims in range(max_claims + 1):
         panel = controls(ui, frame)
         if panel is None:
@@ -199,7 +230,6 @@ def _claim_all(ui, frame, controls, *, max_claims, description, proof_regions):
                 return "done" if claims else "skipped"
         if claims == max_claims:
             break
-        proof = [(region, _pixels(frame, region).copy()) for region in proof_regions]
         frame = _claim_result(ui, controls, description, proof)
     raise BattleError(f"未能确认{description}已全部领完")
 
@@ -240,7 +270,7 @@ def claim_gifts(ui):
         frame = _open_gift_tab(ui, name, region, label)
         # The box holds up to 300 gifts and a bulk action takes at most 100.
         result = _claim_all(ui, frame, _gift_controls, max_claims=3,
-                            description="礼物一括领取", proof_regions=GIFT_PROGRESS)
+                            description="礼物一括领取", proof=_gift_proof)
         if result == "done":
             status = result
         frame = ui.capture()
@@ -255,8 +285,17 @@ def claim_gifts(ui):
 
 def claim_missions(ui):
     frame = ui.capture()
-    if not _mission_controls(ui, frame):
+    def receipt(current):
+        if _mission_back(ui, current, behind_receipt=True):
+            return _receipt_ok(ui, current)
+        return None
+
+    resumed = bool(receipt(frame))
+    if resumed:
+        frame = ui.navigate(receipt, lambda current: _mission_controls(ui, current), description="任务收据后的列表")
+    elif not _mission_controls(ui, frame):
         ui.home()
         frame = _open_from_home(ui, _mission_controls, "claims_mission_entry", MISSION_ENTRY, "任务奖励页")
-    return _claim_all(ui, frame, _mission_controls, max_claims=16,
-                      description="任务奖励一括领取", proof_regions=MISSION_PROGRESS)
+    status = _claim_all(ui, frame, _mission_controls, max_claims=16,
+                        description="任务奖励一括领取", proof=lambda current: _mission_proof(ui, current))
+    return "done" if resumed else status

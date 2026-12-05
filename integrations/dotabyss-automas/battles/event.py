@@ -1,6 +1,10 @@
-"""Spend existing stamina on Mirror Corridor event stages."""
+"""Spend existing stamina and collect Mirror Corridor event mission rewards."""
 
-from .common import ADVENTURES_TITLE, BACK_BUTTON, CLAIM_NEXT, REWARD_TAP, BattleError
+import cv2
+import numpy as np
+
+from .claims import _bulk_controls, _claim_all, _gold_button
+from .common import ADVENTURES_TITLE, BACK_BUTTON, CLAIM_NEXT, REWARD_TAP, BattleError, template
 from .numbers import read_number
 
 
@@ -24,6 +28,15 @@ SKIP_UNIT_PRICE = (728, 189, 41, 24)
 SKIP_COUNT_LINE = (522, 234, 165, 37)
 SKIP_CONFIRM = (634, 624, 224, 66)
 SKIP_MAX = (843, 224, 93, 88)
+MISSION_ENTRY = (10, 304, 103, 69)
+MISSION_TITLE = (507, 23, 266, 44)
+MISSION_CLOSE = (1100, 24, 66, 46)
+MISSION_BULK = (500, 614, 273, 75)
+MISSION_REWARDS = (975, 135, 133, 447)
+MISSION_TABS = (
+    ("event_mission_daily", (192, 92, 103, 37), "每日任务"),
+    ("event_mission_limited", (192, 150, 103, 37), "期间限定任务"),
+)
 
 
 def _positions(ui, name, frame, region, *, axis, threshold=0.90):
@@ -338,19 +351,100 @@ def _run_stage(ui, stage):
         ui.battle(start=start, return_to="event_detail_title")
 
 
-def run(ui):  # 只在镜影回廊活动关卡消耗现有体力。
+def _mission_entry(ui, frame):
+    if _stage_tab(ui, frame):
+        return ui.find_bright("event_mission_entry", frame, region=MISSION_ENTRY)
+    return None
+
+
+def _mission_close(ui, frame):
+    if ui.find_bright("event_mission_title", frame, region=MISSION_TITLE):
+        return ui.find("exploration_detail_close", frame, region=MISSION_CLOSE)
+    return None
+
+
+def _mission_tab(frame, name, region):
+    x, y, width, height = region
+    image = frame[y:y + height, x:x + width, 1]
+    anchor = template(name)[:, :, 1]
+    # Green text contrast is positive on both the selected and idle tab backgrounds.
+    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(image, anchor, cv2.TM_CCOEFF_NORMED))
+    if score < .92:
+        return None
+    h, w = anchor.shape
+    x, y = x + left, y + top
+    blue, green, red = np.median(frame[y:y + h, x:x + w], axis=(0, 1))
+    box = x, y, w, h
+    if blue >= 175 and green >= 110 and red <= 70:
+        return box, True
+    if 85 <= blue <= 125 and 60 <= green <= 100 and 48 <= red <= 90:
+        return box, False
+    return None
+
+
+def _mission_panel(ui, frame):
+    close = _mission_close(ui, frame)
+    if not close:
+        return None
+    tabs = tuple(_mission_tab(frame, name, region) for name, region, _ in MISSION_TABS)
+    if all(tabs) and sum(selected for _, selected in tabs) == 1:
+        return close, tabs
+    return None
+
+
+def _mission_controls(ui, frame, index):
+    panel = _mission_panel(ui, frame)
+    if panel and panel[1][index][1]:
+        return _bulk_controls(ui, frame, MISSION_BULK, panel[0])
+    return None
+
+
+def _mission_proof(ui, frame):
+    rewards = []
+    for box in _positions(ui, "claims_mission_item", frame, MISSION_REWARDS, axis=1, threshold=.88):
+        if _gold_button(frame, box):
+            y = box[1]
+            caption = frame[y - 53:y - 26, 371:830, 1]
+            rewards.append((y, (caption < 110).tobytes()))
+    return tuple(rewards) or None
+
+
+def claim_activity_missions(ui):
+    if not _stage_tab(ui, ui.capture()):
+        raise BattleError("镜影回廊关卡页未显示，无法核对活动任务入口", status="wrong_scene")
+    ui.navigate(lambda frame: _mission_entry(ui, frame), lambda frame: _mission_panel(ui, frame),
+                description="镜影回廊活动任务列表", offsets=((0, -28), (0, 0)))
+    for index, (_, _, label) in enumerate(MISSION_TABS):
+        def tab_button(frame):
+            panel = _mission_panel(ui, frame)
+            if panel:
+                box, selected = panel[1][index]
+                if not selected:
+                    return box
+            return None
+
+        def controls(current_ui, frame):
+            return _mission_controls(current_ui, frame, index)
+
+        frame = ui.navigate(tab_button, lambda frame: controls(ui, frame), description=f"镜影回廊{label}列表")
+        _claim_all(ui, frame, controls, max_claims=16, description=f"镜影回廊{label}一括领取",
+                   proof=lambda current: _mission_proof(ui, current))
+    ui.navigate(lambda frame: _mission_close(ui, frame), lambda frame: _stage_tab(ui, frame),
+                description="关闭活动任务后的镜影回廊关卡")
+
+
+def run(ui):  # 只在镜影回廊活动内消耗现有体力并领取任务奖励。
     if not _open_corridor(ui):  # 活动未开放时正常跳过。
         return "skipped"  # 把跳过状态交还给日常调度。
     frame = _open_stages(ui)  # 等待已核对标题的消耗体力关卡页签。
-    spent_stamina = False  # 记录这一轮是否成功消耗过体力。
     for _ in range(30):  # 限制界面意外时的循环次数。
         stamina = read_number(frame, STAMINA, fraction=True)  # 读取体力栏的当前数值。
         if stamina is None:  # 识别失败时退出当前任务。
             raise BattleError("无法读取镜影回廊当前体力")  # 交由日常调度报告错误。
         stage = _pick_stamina_stage(ui, frame, stamina)  # 优先选择可用体力足够的已通关关卡。
-        if stage is None:  # 剩余体力无法进入任何可见关卡时结束。
-            return "done" if spent_stamina else "skipped"  # 标明本轮是否消耗过体力。
+        if stage is None:  # 剩余体力不足时仍检查两个活动任务页签的奖励。
+            claim_activity_missions(ui)
+            return "done"
         _run_stage(ui, stage)  # 对已通关关卡扫荡，或进入普通战斗。
         frame = _settle_event(ui, stamina)  # 验证实际扣除体力后才判断下一轮。
-        spent_stamina = True  # 保留已经刷取的状态。
     raise BattleError("镜影回廊达到刷取上限，仍有可用关卡")  # 防止异常情况下持续执行。

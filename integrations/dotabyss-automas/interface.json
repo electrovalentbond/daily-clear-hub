@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.3.6",
+    "version": "1.3.7",
     "description": "使用 1280×720 的日文 DMM 游戏窗口。启动、领奖和战斗均使用本地截图识别。",
     "controller": [
         {
@@ -86,7 +86,7 @@
             "name": "DotAbyssMirrorCorridor",
             "label": "活动清体力",
             "entry": "DotAbyssMirrorCorridor",
-            "description": "仅消耗现有体力刷取镜影回廊活动关卡。"
+            "description": "用现有体力刷取镜影回廊，结束后领取活动任务奖励。"
         }
     ],
     "preset": [

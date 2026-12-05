@@ -597,6 +597,105 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertEqual(claims._receipt_ok(ui, frame), (618, 495, 45, 31))
         self.assertEqual(ui._recovery_button(frame), (618, 495, 45, 31))
 
+    def test_missions_retry_only_while_the_same_rewards_are_claimable(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import claims, common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        def place(frame, name, x, y):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            frame[y:y + height, x:x + width] = asset
+
+        page = np.zeros((720, 1280, 3), dtype=np.uint8)
+        place(page, "common_back", 14, 12)
+        place(page, "claims_mission_title", 105, 18)
+        active = page.copy()
+        active[155:184, 620:930] = 230
+        place(active, "claims_mission_item", 1119, 206)
+        place(active, "claims_bulk", 1058, 550)
+        done = page.copy()
+        place(done, "claims_bulk_disabled", 1058, 550)
+        receipt = active // 3
+        place(receipt, "claims_receipt_title", 558, 172)
+        place(receipt, "claims_ok", 618, 495)
+
+        for item_changed in (False, True):
+            with self.subTest(item_changed=item_changed):
+                elapsed = 0.0
+                scene = "list"
+                device = Mock()
+
+                def clock_step(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                def screenshot():
+                    if scene == "receipt":
+                        return receipt
+                    if scene == "done":
+                        return done
+                    frame = active.copy()
+                    frame[238, 1052, 0] = device.screenshot.call_count % 251
+                    if item_changed and device.click.call_count:
+                        frame[160:171, 630:675] = 20
+                    return frame
+
+                def click(*_):
+                    nonlocal scene
+                    if device.click.call_count == 2 and not item_changed:
+                        scene = "receipt"
+                    elif scene == "receipt":
+                        scene = "done"
+
+                device.screenshot.side_effect = screenshot
+                device.click.side_effect = click
+                with (
+                    patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", clock_step),
+                    patch.object(claims, "monotonic", lambda: elapsed), patch.object(claims, "sleep", clock_step),
+                ):
+                    ui = common.BattleUI(device)
+                    if item_changed:
+                        with self.assertRaisesRegex(common.BattleError, "点击 1 次"):
+                            claims.claim_missions(ui)
+                        self.assertEqual(device.click.call_args_list, [call(1128, 563)])
+                    else:
+                        self.assertEqual(claims.claim_missions(ui), "done")
+                        self.assertEqual(device.click.call_args_list, [call(1128, 563), call(1128, 563), call(640, 510)])
+
+    def test_mirror_corridor_claims_activity_missions_after_spending_or_running_out_of_stamina(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import event
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        ui = Mock()
+        stage = (True, 1169, 439, 40)
+        for available, spend, expected in ((False, False, "skipped"), (True, False, "done"), (True, True, "done")):
+            with self.subTest(available=available, spend=spend):
+                actions = Mock()
+                stages = [stage, None] if spend else [None]
+                amounts = [50, 10] if spend else [10]
+                with (
+                    patch.object(event, "_open_corridor", return_value=available),
+                    patch.object(event, "_open_stages"),
+                    patch.object(event, "read_number", side_effect=amounts),
+                    patch.object(event, "_pick_stamina_stage", side_effect=stages),
+                    patch.object(event, "_run_stage", actions.spend),
+                    patch.object(event, "_settle_event", actions.settle),
+                    patch.object(event, "claim_activity_missions", actions.claim),
+                ):
+                    self.assertEqual(event.run(ui), expected)
+                order = [call.spend(ui, stage), call.settle(ui, 50)] if spend else []
+                if available:
+                    order.append(call.claim(ui))
+                self.assertEqual(actions.method_calls, order)
+
     def test_free_pack_confirms_only_matching_product_at_zero_dmm_points(self):
         try:
             import numpy as np

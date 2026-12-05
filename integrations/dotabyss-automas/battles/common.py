@@ -254,6 +254,8 @@ class BattleUI:
             return self.find("exploration_detail_close", frame, region=QUEST_DETAIL_CLOSE)
         if self.find_bright("claims_gift_title", frame, region=(484, 12, 310, 65)):
             return self.find_bright("claims_close", frame, region=(438, 594, 193, 107), threshold=.87)
+        if self.find_bright("event_mission_title", frame, region=(507, 23, 266, 44)):
+            return self.find("exploration_detail_close", frame, region=(1100, 24, 66, 46))
         return (self.find_bright("common_home_tab", frame, region=HOME_NAV)
                 or self.find_bright("common_back", frame, region=BACK_BUTTON))
 
