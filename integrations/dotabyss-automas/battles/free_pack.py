@@ -1,5 +1,7 @@
 """Claim the daily 0 DMM-point pack using the shop's visible labels."""
 
+from time import monotonic
+
 import numpy as np
 
 from .common import BattleError
@@ -12,6 +14,8 @@ CATALOG_TITLE = (510, 8, 182, 48)
 CATEGORY = (20, 92, 190, 518)
 DAILY_TAB = (415, 86, 650, 53)
 CARDS = (234, 153, 1000, 437)
+FIRST_ROW_PRICES = ((243, 367, 316, 70), (579, 367, 316, 70), (915, 367, 316, 70))
+LISTED_PRICE_WIDTH = 228
 DIALOG_TITLE = (530, 21, 220, 52)
 DIALOG_PRODUCT = (483, 71, 280, 62)
 DIALOG_PRICE = (651, 565, 440, 44)
@@ -37,6 +41,73 @@ def _bright_match(ui, name, frame, region, *, threshold=0.90):
 
 def _daily_active(ui, frame):
     return _bright_match(ui, "free_pack_daily_active", frame, DAILY_TAB)
+
+
+def _daily_listing(ui, frame):
+    return _catalog(ui, frame) and _daily_active(ui, frame)
+
+
+def _card(ui, frame):
+    return ui.find("free_pack_card", frame, region=CARDS)
+
+
+def _scroll_thumb_top(frame):
+    track = frame[144:596, 1240:1245].min(axis=2)
+    bright_rows = (track >= 165).sum(axis=1) >= 4
+    run = np.flatnonzero(np.convolve(bright_rows, np.ones(12, dtype=int), mode="valid") == 12)
+    return 144 + int(run[0]) if run.size else None
+
+
+def _no_free_offer(ui, frame):
+    thumb = _scroll_thumb_top(frame)
+    if thumb is None or not 144 <= thumb <= 147:
+        return False
+
+    paid_offers = 0
+    for region in FIRST_ROW_PRICES:
+        label = ui.find("free_pack_price_label", frame, region=region)
+        if label is None:
+            x, y, w, h = region
+            blue, green, red = np.moveaxis(frame[y:y + h, x:x + w], 2, 0)
+            # A visible price button with unreadable currency should not count as an empty slot.
+            if np.mean((blue < 90) & (green >= 130) & (red >= 210)) > 0.15:
+                return False
+            continue
+        if _listed_points(frame, label, LISTED_PRICE_WIDTH, max_difference=0.30) in (None, 0):
+            return False
+        paid_offers += 1
+    return paid_offers >= 2
+
+
+def _wait_for_daily_offers(ui, frame):
+    for _ in range(3):
+        if not _daily_listing(ui, frame) or _card(ui, frame):
+            break
+        thumb = _scroll_thumb_top(frame)
+        if thumb is None or thumb <= 147:
+            break
+        ui.swipe(1040, 225, 1040, 553)
+        frame = ui.navigate(lambda _: None, lambda current: _daily_listing(ui, current),
+                            description="返回每日礼包列表顶部", timeout=6)
+
+    absent_since = None
+
+    def loaded(frame):
+        nonlocal absent_since
+        if _daily_listing(ui, frame):
+            card = _card(ui, frame)
+            if card:
+                absent_since = None
+                return _remaining(ui, frame, card) in (0, 1)
+            if _no_free_offer(ui, frame):
+                now = monotonic()
+                if absent_since is None:
+                    absent_since = now
+                return now - absent_since >= 1.5
+        absent_since = None
+        return False
+
+    return ui.navigate(lambda _: None, loaded, description="每日礼包列表及免费礼包状态")
 
 
 def _clear_shop_dialog(ui, frame):
@@ -98,15 +169,19 @@ def _remaining(ui, frame, card):
 def _free_price_button(ui, frame, card):
     x, y, _, _ = card
     price = ui.find("free_pack_listed_price", frame, region=(x - 18, y + 197, 265, 62), threshold=0.92)
-    if price:
-        left, top, width, height = price
-        # 价格栏为黄底黑字。读取该栏内完整的数字，避免把 500 的最后一位当作零。
-        if read_number(255 - frame[top:top + height, left + 122:left + width], (0, 0, width - 122, height),
-                       min_height=10) == 0:
-            blue, green, red = frame[top + 2, left + 3]
-            if blue < 90 and green >= 130 and red >= 210:
-                return price
+    if price and _listed_points(frame, price, price[2]) == 0:
+        return price
     return None
+
+
+def _listed_points(frame, label, button_width, *, max_difference=0.24):
+    x, y, _, h = label
+    blue, green, red = frame[y + 2, x + 3]
+    if blue >= 90 or green < 130 or red < 210:
+        return None
+    # Read the whole amount so that a paid label ending in 0 cannot pass as free.
+    digits = 255 - frame[y:y + h, x + 122:x + button_width]
+    return read_number(digits, (0, 0, digits.shape[1], h), min_height=10, max_difference=max_difference)
 
 
 def _confirm_amount(ui, frame):
@@ -149,8 +224,8 @@ def _confirm_purchase(ui, open_button=lambda _: None):
 
 
 def _free_listing_button(ui, frame):
-    if _daily_active(ui, frame):
-        card = ui.find("free_pack_card", frame, region=CARDS)
+    if _daily_listing(ui, frame):
+        card = _card(ui, frame)
         if card and _remaining(ui, frame, card) == 1:
             return _free_price_button(ui, frame, card)
     return None
@@ -163,9 +238,9 @@ def _close_receipt(ui, frame):
 
 
 def _claimed_today(ui, frame):
-    if _daily_active(ui, frame):
-        card = ui.find("free_pack_card", frame, region=CARDS)
-        return bool(card and _remaining(ui, frame, card) == 0)
+    if _daily_listing(ui, frame):
+        card = _card(ui, frame)
+        return _remaining(ui, frame, card) == 0 if card else _no_free_offer(ui, frame)
     return False
 
 
@@ -190,13 +265,15 @@ def _settle_purchase(ui):
 
 
 def run(ui):  # 执行本地领取每日免费礼包。
-    frame = _open_daily_packs(ui)  # 从主城进入商店的每日礼包页。
-    card = ui.find("free_pack_card", frame, region=CARDS)  # 定位画面中的每日免费礼包商品。
-    if not card:  # 未确认目标商品时停止操作。
-        raise BattleError("未找到每日免费礼包")  # 将缺失的商品状态报告给调度器。
+    frame = _wait_for_daily_offers(ui, _open_daily_packs(ui))
+    card = _card(ui, frame)
+    if not card:
+        ui.report("每日礼包列表已加载，当前没有可领取的免费礼包")
+        return "done"
     remaining = _remaining(ui, frame, card)  # 读取该商品独立的购买次数。
     if remaining == 0:  # 当天的免费次数已经用完。
-        return "skipped"  # 重跑时不会再点领取。
+        ui.report("每日免费礼包已领完（剩余 0 次）")
+        return "done"
     price = _free_price_button(ui, frame, card) if remaining == 1 else None  # 入口同时要求一次免费次数和零点数。
     if not price:  # 无法证实免费时不触碰价格栏。
         raise BattleError("未能核对每日免费礼包剩余次数和 0 DMM 点数", status="blocked")  # 报告无法核对的条件。

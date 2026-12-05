@@ -80,12 +80,32 @@ def _free_attempts(ui, frame, center):
     suffix = ui.find("exploration_attempt_suffix", frame,
                      region=(center + 10, 554, min(54, 1270 - center), 29), threshold=.84)
     if not suffix:
-        raise BattleError("未能确认探索任务的免费次数", status="wrong_scene")
+        return None
     x, y, _, height = suffix
     remaining = read_number(frame, (x - 13, y, 11, height), min_height=8, max_difference=.26)
-    if remaining not in range(DAILY_ATTEMPTS + 1):
-        raise BattleError("未能读取探索任务的免费次数", status="wrong_scene")
-    return remaining
+    return remaining if remaining in range(DAILY_ATTEMPTS + 1) else None
+
+
+def _daily_attempts_spent(ui, frame):
+    # The [N/3] counter is shared across cards, regardless of their reward.
+    exhausted = False
+    for left in range(0, 1280, 300):
+        label = ui.find("exploration_attempt_label", frame,
+                        region=(left, 549, min(360, 1280 - left), 32), threshold=.86)
+        if not label:
+            continue
+        center = label[0] + 58
+        label_left = center + 104
+        if label_left >= 1280 or not ui.find(
+            "exploration_reward_label", frame,
+            region=(label_left, 89, min(110, 1280 - label_left), 37), threshold=.86,
+        ):
+            continue
+        remaining = _free_attempts(ui, frame, center)
+        if remaining:
+            return False
+        exhausted = exhausted or remaining == 0
+    return exhausted
 
 
 def _green_start(ui, frame):
@@ -108,7 +128,10 @@ def _green_start(ui, frame):
         if not start:
             raise BattleError("已识别绿色石头奖励，未能核对同一张卡片的开始按钮", status="wrong_scene")
         center = start[0] + start[2] // 2
-        return start, _free_attempts(ui, frame, center)
+        remaining = _free_attempts(ui, frame, center)
+        if remaining is None:
+            raise BattleError("未能读取探索任务的免费次数", status="wrong_scene")
+        return start, remaining
     return None
 
 
@@ -235,12 +258,16 @@ def _start_quest(ui, start):
 
 def run(ui):
     for completed in range(DAILY_ATTEMPTS):
-        quest = _find_green_quest(ui, _open_list(ui))
+        frame = _open_list(ui)
+        if _daily_attempts_spent(ui, frame):
+            ui.report("探索任务的当日免费次数已用完")
+            return "done"
+        quest = _find_green_quest(ui, frame)
         if quest is None:
             ui.report("已检查探索列表，没有发现奖励为绿色石头的任务")
             return "done" if completed else "skipped"
         if not quest[1]:
             ui.report("探索任务的当日免费次数已用完")
-            return "done" if completed else "skipped"
+            return "done"
         _start_quest(ui, quest[0])
     return "done"

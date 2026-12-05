@@ -547,3 +547,67 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                             free_pack._confirm_purchase(common.BattleUI(device))
                         self.assertEqual(error.exception.status, "blocked")
                         device.click.assert_called_once_with(537, 649)
+
+    def test_free_pack_hidden_from_a_loaded_daily_page_succeeds_without_buying(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, free_pack, numbers
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        def place(frame, name, x, y):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            frame[y:y + height, x:x + width] = asset
+
+        loading = np.zeros((720, 1280, 3), dtype=np.uint8)
+        place(loading, "free_pack_catalog_title", 520, 20)
+        place(loading, "free_pack_daily_active", 504, 98)
+        loading[146:356, 1240:1245] = 220
+
+        paid_only = loading.copy()
+        glyphs = numbers._number_glyphs()
+        for x in (623, 959):
+            paid_only[393:418, x:x + 228] = (0, 200, 252)
+            place(paid_only, "free_pack_price_label", x, 393)
+            for i, digit in enumerate("500"):
+                left = x + 174 + 16 * i
+                glyph = glyphs[digit]
+                paid_only[398:414, left:left + 12][glyph] = 0
+
+        unknown_free = paid_only.copy()
+        place(unknown_free, "free_pack_listed_price", 288, 393)
+        scrolled = paid_only.copy()
+        scrolled[146:356, 1240:1245] = 0
+        scrolled[204:414, 1240:1245] = 220
+
+        for name, frame, expected in (
+            ("hidden", paid_only, "done"), ("loading", loading, "wrong_scene"),
+            ("unrecognized zero-point offer", unknown_free, "wrong_scene"), ("scrolled", scrolled, "done"),
+        ):
+            with self.subTest(name=name):
+                device = Mock()
+                device.screenshot.return_value = frame
+                device.swipe.side_effect = lambda *_: setattr(device.screenshot, "return_value", paid_only)
+                elapsed = 0.0
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                with (
+                    patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance),
+                    patch.object(free_pack, "monotonic", lambda: elapsed),
+                    patch.object(free_pack, "_open_daily_packs", return_value=frame),
+                ):
+                    ui = common.BattleUI(device)
+                    if expected == "done":
+                        self.assertEqual(free_pack.run(ui), "done")
+                    else:
+                        with self.assertRaises(common.BattleError) as error:
+                            free_pack.run(ui)
+                        self.assertEqual(error.exception.status, expected)
+                device.click.assert_not_called()
+                self.assertEqual(device.swipe.call_count, int(name == "scrolled"))
