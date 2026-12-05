@@ -1,4 +1,4 @@
-"""Screenshot-based controls for the Japanese DMM battle tasks."""
+"""Screenshot-based controls for the Japanese DMM client."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -20,6 +20,7 @@ GAME_START = (470, 609, 349, 102)
 INTRO_SKIP = (1134, 0, 146, 65)
 SOUND_NOTICE = (430, 397, 413, 64)
 SOUND_OK = (631, 450, 238, 65)
+LOGIN_REWARD_TITLE = (500, 165, 280, 91)
 
 
 class BattleError(RuntimeError):
@@ -88,7 +89,11 @@ class BattleUI:
                 self.click_box(cancel)
             raise BattleError("已遇到装备自动分解确认，请处理装备后再执行", status="blocked")
 
-        if self.find("common_web_copy", frame, region=(325, 285, 630, 90)):
+        if self.find("common_exit_title", frame, region=(530, 181, 231, 66)):
+            close = self.find("common_exit_cancel", frame, region=(414, 430, 245, 105))
+            if not close:
+                raise BattleError("退出游戏确认弹窗未关闭", status="blocked")
+        elif self.find("common_web_copy", frame, region=(325, 285, 630, 90)):
             close = self.find("common_web_close", frame, region=(400, 420, 270, 115))
         else:
             close = self.find("common_login_close", frame, region=(535, 620, 210, 91))
@@ -110,36 +115,74 @@ class BattleUI:
             ok = self.find("common_sound_ok", frame, region=SOUND_OK)
             if ok:
                 return "sound", ok
+        if self.find("common_login_reward_title", frame, region=LOGIN_REWARD_TITLE, threshold=0.86):
+            next_box = self.find("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85)
+            return ("login_reward", next_box) if next_box else None
         start = self.find("common_game_start", frame, region=GAME_START, threshold=0.80)
         if start:
             return "title", start
+        skip = self.find("common_login_bonus_skip", frame, region=INTRO_SKIP)
+        if skip:
+            return "login_bonus", skip
         skip = self.find("common_intro_skip", frame, region=INTRO_SKIP, threshold=0.80)
         if skip:
             return "intro", skip
         return None
 
+    def resume_startup(self, frame):
+        # Let legacy reward tasks handle any game scene already open.
+        if self._startup_prompt(frame):
+            self.home()
+
+    def _home_visible(self, frame):
+        box = self.find("common_home_active", frame, region=HOME_NAV)
+        if not box:
+            return False
+        x, y, w, h = box
+        # Template correlation can still match a tab dimmed by a modal.
+        return np.quantile(frame[y:y + h, x:x + w].min(axis=2), 0.90) >= 200
+
     def home(self):
         deadline = monotonic() + 40
-        handled = set()
+        last_prompt = None
+        retry_at = 0
+        home_seen_at = None
         while monotonic() < deadline:
             frame = self.capture()
             if self.close_overlays(frame):
+                home_seen_at = None
                 continue
-            if self.find("common_home_active", frame, region=HOME_NAV):
-                return
+            prompt = self._startup_prompt(frame)
+            if prompt:
+                home_seen_at = None
+                name, box = prompt
+                now = monotonic()
+                if last_prompt is None:
+                    deadline = now + 60
+                if name != last_prompt or now >= retry_at:
+                    self.click_box(box)
+                    last_prompt = name
+                    retry_at = monotonic() + 1.5
+                sleep(0.25)
+                continue
+            if self._home_visible(frame):
+                now = monotonic()
+                if home_seen_at is None:
+                    home_seen_at = now
+                elif now - home_seen_at >= 0.75:
+                    return
+                sleep(0.25)
+                continue
+            home_seen_at = None
             target = self.find("common_home_tab", frame, region=HOME_NAV)
             target = target or self.find("common_back", frame, region=BACK_BUTTON)
             if target:
                 self.click_box(target)
                 sleep(0.45)
                 continue
-            prompt = self._startup_prompt(frame)
-            if prompt and prompt[0] not in handled:
-                name, box = prompt
-                self.click_box(box)
-                handled.add(name)
-                deadline = monotonic() + 45
             sleep(0.25)
+        if last_prompt in {"login_reward", "login_bonus"}:
+            raise BattleError("登录奖励界面未进入主城，请检查游戏画面", status="wrong_scene")
         raise BattleError("无法回到游戏主页，请检查当前游戏画面", status="wrong_scene")
 
     def adventures(self):

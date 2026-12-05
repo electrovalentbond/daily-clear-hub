@@ -12,19 +12,21 @@ from maa.custom_action import CustomAction
 
 INSTALL_CONFIG = Path(__file__).with_name("local.json")
 JOB = Path(__file__).with_name("job.py")
+STARTUP_TASK = "prepare_home"
 BATTLE_TASKS = {
     "adventure_forces": "势力任务",
     "adventure_intercept": "迎击战",
     "expedition": "探索任务",
     "mirror_corridor": "活动清体力",
 }
+LOCAL_TASKS = {STARTUP_TASK: "清理启动弹窗", **BATTLE_TASKS}
 CONTINUE_AFTER_DEFEAT = {"adventure_forces", "adventure_intercept"}
 TASKS = {
     "claim_idle_reward",
     "claim_gifts_new",
     "daily_pack",
     "claim_missions",
-    *BATTLE_TASKS,
+    *LOCAL_TASKS,
 }
 TASK_STATUS = {
     "done": "上游报告完成",
@@ -75,12 +77,15 @@ def execute_task(context, task: str) -> str:
         sys.path.pop(0)
 
     python = upstream / ".venv" / "Scripts" / "python.exe"
+    timeout = 1200 if task in BATTLE_TASKS else 720
+    if task == STARTUP_TASK:
+        timeout = 150
     with TemporaryDirectory(prefix="daily-clear-dotabyss-") as directory:
         result_path = Path(directory) / "result.json"
         command = [str(python), "-I", "-B", "-X", "utf8", str(JOB), task, str(hwnd), str(result_path)]
         # Raw upstream output can contain model responses or connection information.
         code = run_command(
-            command, upstream, 1200 if task in BATTLE_TASKS else 720,
+            command, upstream, timeout,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             cancelled=lambda: tasker.stopping,
         )
@@ -96,44 +101,57 @@ def execute_task(context, task: str) -> str:
     if code != 0 and status in {"done", "skipped", "defeat"}:
         raise ValueError(f"MaaDotAbyss 未正常退出（退出码 {code}）")
     detail = result.get("detail")
-    if task in BATTLE_TASKS and isinstance(detail, str) and detail:
-        print(f"{BATTLE_TASKS[task]}：{detail[:400]}", flush=True)
+    if isinstance(detail, str) and detail:
+        print(f"{LOCAL_TASKS.get(task, task)}：{detail[:400]}", flush=True)
     return status
+
+
+def fail_task(context, task):
+    if task == STARTUP_TASK and not context.tasker.stopping:
+        print("[ERROR] 未确认进入主城，停止本轮 Dot Abyss 日常", flush=True)
+        # Post the stop without waiting inside the action it needs to stop.
+        context.tasker.post_stop()
+    return False
 
 
 @AgentServer.custom_action("DailyClearDotAbyss")
 class DailyClearDotAbyss(CustomAction):
     def run(self, context, argv):
+        task = None
         try:
             payload = json.loads(getattr(argv, "custom_action_param", "") or "null")
             task = payload.get("task") if isinstance(payload, dict) else None
             if not isinstance(task, str) or task not in TASKS:
                 raise ValueError("AUTO-MAS 的 Dot Abyss 任务参数无效")
-            print(f"开始 Dot Abyss 任务 {task}", flush=True)
+            print(f"开始 Dot Abyss 任务 {LOCAL_TASKS.get(task, task)}", flush=True)
             status = execute_task(context, task)
         except subprocess.TimeoutExpired:
             print("Dot Abyss 任务执行超时", flush=True)
-            return False
+            return fail_task(context, task)
         except ValueError as exc:
             print(f"Dot Abyss 任务失败，{exc}", flush=True)
-            return False
+            return fail_task(context, task)
         except (ImportError, OSError, RuntimeError):
             print("Dot Abyss 任务未能运行或已停止，请检查本机安装与调度状态", flush=True)
-            return False
+            return fail_task(context, task)
         if status == "defeat" and task in CONTINUE_AFTER_DEFEAT:
             # A handled defeat is terminal. A failed Maa node can make AUTO-MAS retry the queue.
             print(f"[ERROR] {BATTLE_TASKS[task]}战斗失败，继续执行后续日常", flush=True)
             return True
         message = TASK_STATUS[status]
-        if task in BATTLE_TASKS:
+        if task in LOCAL_TASKS:
             message = {
                 "done": "执行完成",
                 "skipped": "跳过",
                 "failed": "未完成，请检查当前游戏画面",
                 "error": "执行异常，请检查游戏与本机安装",
             }.get(status, message)
-        print(f"Dot Abyss 任务 {BATTLE_TASKS.get(task, task)}，{message}", flush=True)
-        return status in {"done", "skipped"}
+        if task == STARTUP_TASK and status == "done":
+            message = "已进入主城"
+        print(f"Dot Abyss 任务 {LOCAL_TASKS.get(task, task)}，{message}", flush=True)
+        if status == "done" or (status == "skipped" and task != STARTUP_TASK):
+            return True
+        return fail_task(context, task)
 
 
 if __name__ == "__main__":

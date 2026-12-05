@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "游戏窗口设为 1280×720。战斗日常使用本地截图识别，领取类任务需要在 MaaDotAbyss 配置支持图片输入的模型。",
     "controller": [
         {
@@ -31,6 +31,13 @@
         "child_args": ["-X", "utf8", "-u", "./agent.py"]
     },
     "task": [
+        {
+            "name": "DotAbyssPrepareHome",
+            "label": "清理启动弹窗",
+            "entry": "DotAbyssPrepareHome",
+            "default_check": true,
+            "description": "游戏启动后处理音声确认、开场、登录奖励和公告，确认进入主城。"
+        },
         {
             "name": "DotAbyssGifts",
             "label": "领取礼物",
@@ -87,6 +94,7 @@
             "name": "DotAbyssBasic",
             "label": "基础领奖",
             "task": [
+                {"name": "DotAbyssPrepareHome", "enabled": true},
                 {"name": "DotAbyssGifts", "enabled": true},
                 {"name": "DotAbyssMissions", "enabled": true}
             ]
@@ -95,6 +103,7 @@
             "name": "DotAbyssDailyBattles",
             "label": "每日战斗",
             "task": [
+                {"name": "DotAbyssPrepareHome", "enabled": true},
                 {"name": "DotAbyssExpedition", "enabled": true},
                 {"name": "DotAbyssForces", "enabled": true},
                 {"name": "DotAbyssIntercept", "enabled": true},

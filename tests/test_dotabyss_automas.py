@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +34,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             cls.agent = load_adapter_module("agent")
         cls.job = load_adapter_module("job")
 
-    def test_auto_mas_exposes_local_battle_preset_and_defaults_to_reward_claims(self):
+    def test_auto_mas_starts_both_presets_with_popup_cleanup(self):
         interface = json.loads((PROJECT / "interface.json").read_text(encoding="utf-8"))
         pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
         tasks = {}
@@ -43,17 +43,35 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             self.assertEqual(action["custom_action"], "DailyClearDotAbyss")
             tasks[row["name"]] = action["custom_action_param"]["task"]
         self.assertEqual(set(tasks.values()), self.agent.TASKS)
-        self.assertEqual(len(tasks), 8)
+        self.assertEqual(len(tasks), 9)
         self.assertEqual(set(self.agent.BATTLE_TASKS), set(self.job.BATTLE_MODULES))
+        self.assertEqual(interface["task"][0]["name"], "DotAbyssPrepareHome")
+        self.assertTrue(interface["task"][0]["default_check"])
         self.assertEqual(
             [tasks[row["name"]] for row in interface["preset"][0]["task"] if row["enabled"]],
-            ["claim_gifts_new", "claim_missions"],
+            ["prepare_home", "claim_gifts_new", "claim_missions"],
         )
         self.assertEqual(
             [tasks[row["name"]] for row in interface["preset"][1]["task"] if row["enabled"]],
-            ["expedition", "adventure_forces", "adventure_intercept", "mirror_corridor"],
+            ["prepare_home", "expedition", "adventure_forces", "adventure_intercept", "mirror_corridor"],
         )
         self.assertNotIn("github", interface)
+
+    def test_startup_failure_stops_this_queue_without_waiting(self):
+        for status in ("done", "wrong_scene", subprocess.TimeoutExpired("job.py", 150)):
+            with self.subTest(status=status), redirect_stdout(StringIO()), patch.object(
+                self.agent, "execute_task", side_effect=[status],
+            ):
+                tasker = SimpleNamespace(stopping=False, post_stop=Mock())
+                args = SimpleNamespace(custom_action_param='{"task":"prepare_home"}')
+                result = self.agent.DailyClearDotAbyss().run(SimpleNamespace(tasker=tasker), args)
+                if status == "done":
+                    self.assertTrue(result)
+                    tasker.post_stop.assert_not_called()
+                else:
+                    self.assertFalse(result)
+                    tasker.post_stop.assert_called_once_with()
+                    tasker.post_stop.return_value.wait.assert_not_called()
 
     def test_faction_and_interception_defeat_logs_an_error_without_retrying_the_queue(self):
         for task in self.agent.BATTLE_TASKS:
@@ -104,6 +122,9 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         class DeviceError(RuntimeError):
             pass
 
+        class BattleError(RuntimeError):
+            pass
+
         class Brain:
             pass
 
@@ -127,8 +148,17 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             SimpleNamespace(hwnd=333, class_name="Chrome_WidgetWin_1", window_name="ドットアビスX"),
             SimpleNamespace(hwnd=444, class_name="UnityWndClass", window_name="ドットアビス"),
         ]
+        startup = Mock()
+        home = Mock()
+        calls = Mock()
+        calls.attach_mock(startup, "startup")
         run_selected = Mock(return_value=[{"task": "claim_gifts_new", "status": "done", "detail": "secret"}])
+        calls.attach_mock(run_selected, "run_selected")
         fake_modules = {
+            "battles.common": SimpleNamespace(
+                BattleError=BattleError,
+                BattleUI=lambda device: SimpleNamespace(device=device, resume_startup=startup, home=home),
+            ),
             "dotabyss_agent.brain": SimpleNamespace(Brain=Brain),
             "dotabyss_agent.device": SimpleNamespace(
                 GameDevice=GameDevice, DeviceError=DeviceError,
@@ -147,11 +177,61 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 "task": "claim_gifts_new", "status": "done",
             })
             self.assertEqual(self.job.task_status("claim_gifts_new", 333), "window")
+            with patch.dict(sys.modules, {"dotabyss_agent.brain": None, "openai": None}):
+                self.assertEqual(self.job.task_status("prepare_home", 444), "done")
             with patch.object(self.job, "run_battle_task", return_value="skipped") as local:
                 self.assertEqual(self.job.task_status("mirror_corridor", 444), "skipped")
-                self.assertEqual(local.call_args.args[1].hwnd, 444)
+                self.assertEqual(local.call_args.args[1].device.hwnd, 444)
         run_selected.assert_called_once()
+        home.assert_called_once_with()
+        startup.assert_called_once_with(SimpleNamespace(shape=(720, 1280, 3)))
+        self.assertEqual([item[0] for item in calls.mock_calls], ["startup", "run_selected"])
         self.assertEqual(run_selected.call_args.args, (["claim_gifts_new"],))
         self.assertEqual(run_selected.call_args.kwargs["_device"].hwnd, 222)
         self.assertIsInstance(run_selected.call_args.kwargs["_brain"], Brain)
         self.assertFalse(run_selected.call_args.kwargs["update_knowledge"])
+
+    def test_startup_dismisses_each_login_reward_before_the_calendar_skip(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        def frame(*anchors):
+            image = np.zeros((720, 1280, 3), dtype=np.uint8)
+            for name, x, y in anchors:
+                template = common.template(name)
+                height, width = template.shape[:2]
+                image[y:y + height, x:x + width] = template
+            return image
+
+        skip = ("common_login_bonus_skip", 1157, 8)
+        receipt = frame(("common_login_reward_title", 526, 181),
+                        ("common_claim_next", 565, 504), skip)
+        home = ("common_home_active", 101, 640)
+        screens = [
+            frame(("common_sound_notice", 447, 416), ("common_sound_ok", 650, 455)),
+            receipt,
+            receipt,
+            frame(skip),
+            frame(home, ("common_exit_title", 562, 198), ("common_exit_cancel", 443, 455)),
+            frame(home),
+        ]
+        device = Mock()
+        device.screenshot.side_effect = lambda: screens[0]
+        device.click.side_effect = lambda *_: screens.pop(0)
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance):
+            common.BattleUI(device).resume_startup(screens[0])
+
+        self.assertEqual(device.click.call_args_list, [
+            call(744, 480), call(642, 520), call(642, 520), call(1215, 31), call(537, 481),
+        ])

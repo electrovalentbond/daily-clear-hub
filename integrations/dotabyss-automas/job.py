@@ -1,4 +1,4 @@
-"""Run one local battle or upstream reward task on the selected game window."""
+"""Run one Dot Abyss task on the selected game window."""
 
 from __future__ import annotations
 
@@ -25,16 +25,10 @@ WIN32_GUIDANCE = (
 )
 
 
-def run_battle_task(task, device, report):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    try:
-        from battles.common import BattleError, BattleUI
+def run_battle_task(task, ui, report):
+    from battles.common import BattleError
 
-        run = import_module(f"battles.{BATTLE_MODULES[task]}").run
-    finally:
-        sys.path.pop(0)
-
-    ui = BattleUI(device)
+    run = import_module(f"battles.{BATTLE_MODULES[task]}").run
     try:
         status = run(ui)
         ui.home()
@@ -52,8 +46,10 @@ def run_battle_task(task, device, report):
 
 
 def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
-    sys.path.insert(0, str(Path.cwd()))
+    # Isolated Python does not put the adapter's directory on sys.path.
+    sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path.cwd())]
     try:
+        from battles.common import BattleError, BattleUI
         from dotabyss_agent.device import DeviceError, GameDevice, Toolkit
     except (ImportError, OSError):
         return "setup"
@@ -72,10 +68,19 @@ def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
         if not device.ctrl.set_screenshot_use_raw_size(True):
             return "window"
         device.bring_to_front()
-        if device.screenshot().shape[:2] != (720, 1280):
+        frame = device.screenshot()
+        if frame.shape[:2] != (720, 1280):
             return "resolution"
+        ui = BattleUI(device)
+        if task == "prepare_home":
+            ui.home()
+            return "done"
         if task in BATTLE_MODULES:
-            return run_battle_task(task, device, report)
+            return run_battle_task(task, ui, report)
+        ui.resume_startup(frame)
+    except BattleError as exc:
+        report(str(exc))
+        return exc.status
     except DeviceError:
         return "window"
     except ImportError:

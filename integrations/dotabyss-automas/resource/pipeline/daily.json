@@ -1,4 +1,11 @@
 {
+    "DotAbyssPrepareHome": {
+        "recognition": "DirectHit",
+        "action": {
+            "type": "Custom",
+            "param": {"custom_action": "DailyClearDotAbyss", "custom_action_param": {"task": "prepare_home"}}
+        }
+    },
     "DotAbyssGifts": {
         "recognition": "DirectHit",
         "action": {
