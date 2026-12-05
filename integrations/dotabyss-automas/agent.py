@@ -12,19 +12,25 @@ from maa.custom_action import CustomAction
 
 INSTALL_CONFIG = Path(__file__).with_name("local.json")
 JOB = Path(__file__).with_name("job.py")
+BATTLE_TASKS = {
+    "adventure_forces": "势力任务",
+    "adventure_intercept": "迎击战",
+    "expedition": "探索任务",
+    "mirror_corridor": "活动清体力",
+}
+CONTINUE_AFTER_DEFEAT = {"adventure_forces", "adventure_intercept"}
 TASKS = {
     "claim_idle_reward",
     "claim_gifts_new",
-    "adventure_forces",
-    "adventure_intercept",
-    "expedition",
     "daily_pack",
     "claim_missions",
+    *BATTLE_TASKS,
 }
 TASK_STATUS = {
     "done": "上游报告完成",
     "skipped": "上游报告跳过",
     "blocked": "游戏阻止了任务，请检查窗口内的提示和连接状态",
+    "defeat": "战斗失败",
     "failed": "上游报告失败，请检查游戏界面与模型配置",
     "incomplete": "上游达到执行上限，任务未完成",
     "partial": "上游报告部分完成，请查看仍未完成的游戏项目",
@@ -71,10 +77,11 @@ def execute_task(context, task: str) -> str:
     python = upstream / ".venv" / "Scripts" / "python.exe"
     with TemporaryDirectory(prefix="daily-clear-dotabyss-") as directory:
         result_path = Path(directory) / "result.json"
-        command = [str(python), "-I", "-X", "utf8", str(JOB), task, str(hwnd), str(result_path)]
+        command = [str(python), "-I", "-B", "-X", "utf8", str(JOB), task, str(hwnd), str(result_path)]
         # Raw upstream output can contain model responses or connection information.
         code = run_command(
-            command, upstream, 720, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            command, upstream, 1200 if task in BATTLE_TASKS else 720,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             cancelled=lambda: tasker.stopping,
         )
         try:
@@ -86,8 +93,11 @@ def execute_task(context, task: str) -> str:
     status = result.get("status")
     if not isinstance(status, str) or status not in TASK_STATUS:
         raise ValueError("MaaDotAbyss 返回未知的任务状态")
-    if code != 0 and status in {"done", "skipped"}:
+    if code != 0 and status in {"done", "skipped", "defeat"}:
         raise ValueError(f"MaaDotAbyss 未正常退出（退出码 {code}）")
+    detail = result.get("detail")
+    if task in BATTLE_TASKS and isinstance(detail, str) and detail:
+        print(f"{BATTLE_TASKS[task]}：{detail[:400]}", flush=True)
     return status
 
 
@@ -110,7 +120,19 @@ class DailyClearDotAbyss(CustomAction):
         except (ImportError, OSError, RuntimeError):
             print("Dot Abyss 任务未能运行或已停止，请检查本机安装与调度状态", flush=True)
             return False
-        print(f"Dot Abyss 任务 {task}，{TASK_STATUS[status]}", flush=True)
+        if status == "defeat" and task in CONTINUE_AFTER_DEFEAT:
+            # A handled defeat is terminal. A failed Maa node can make AUTO-MAS retry the queue.
+            print(f"[ERROR] {BATTLE_TASKS[task]}战斗失败，继续执行后续日常", flush=True)
+            return True
+        message = TASK_STATUS[status]
+        if task in BATTLE_TASKS:
+            message = {
+                "done": "执行完成",
+                "skipped": "跳过",
+                "failed": "未完成，请检查当前游戏画面",
+                "error": "执行异常，请检查游戏与本机安装",
+            }.get(status, message)
+        print(f"Dot Abyss 任务 {BATTLE_TASKS.get(task, task)}，{message}", flush=True)
         return status in {"done", "skipped"}
 
 

@@ -2,8 +2,8 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.0.0",
-    "description": "使用已启动的日文 DMM 版ドットアビスX，游戏窗口设为 1280×720。先在 MaaDotAbyss 配好支持图片输入的模型。",
+    "version": "1.1.0",
+    "description": "游戏窗口设为 1280×720。战斗日常使用本地截图识别，领取类任务需要在 MaaDotAbyss 配置支持图片输入的模型。",
     "controller": [
         {
             "name": "Win32Front",
@@ -12,7 +12,7 @@
             "display_raw": true,
             "win32": {
                 "class_regex": "^UnityWndClass$",
-                "window_regex": "^ドットアビスX$",
+                "window_regex": "^ドットアビスX?$",
                 "screencap": "FramePool",
                 "mouse": "Seize",
                 "keyboard": "Seize"
@@ -59,21 +59,27 @@
         },
         {
             "name": "DotAbyssForces",
-            "label": "势力任务（实验）",
+            "label": "势力任务",
             "entry": "DotAbyssForces",
-            "description": "处理今日开放的势力关卡，前台模式用模型看图处理，可能需要手动完成。"
+            "description": "刷取今日开放的势力关卡免费次数。战败时记录错误并结束本项。"
         },
         {
             "name": "DotAbyssIntercept",
-            "label": "迎击战（实验）",
+            "label": "迎击战",
             "entry": "DotAbyssIntercept",
-            "description": "处理已开放的迎击委托，前台模式用模型看图处理，可能需要手动完成。"
+            "description": "刷取免费迎击次数。战败时记录错误并结束本项。"
         },
         {
             "name": "DotAbyssExpedition",
-            "label": "探索队任务（实验）",
+            "label": "探索任务",
             "entry": "DotAbyssExpedition",
-            "description": "处理探索队的免费挑战，前台模式用模型看图处理，可能需要手动完成。"
+            "description": "左右滑动寻找绿色石头奖励，只刷符合条件的免费探索。"
+        },
+        {
+            "name": "DotAbyssMirrorCorridor",
+            "label": "活动清体力",
+            "entry": "DotAbyssMirrorCorridor",
+            "description": "仅消耗现有体力刷取镜影回廊活动关卡。"
         }
     ],
     "preset": [
@@ -83,6 +89,16 @@
             "task": [
                 {"name": "DotAbyssGifts", "enabled": true},
                 {"name": "DotAbyssMissions", "enabled": true}
+            ]
+        },
+        {
+            "name": "DotAbyssDailyBattles",
+            "label": "每日战斗",
+            "task": [
+                {"name": "DotAbyssExpedition", "enabled": true},
+                {"name": "DotAbyssForces", "enabled": true},
+                {"name": "DotAbyssIntercept", "enabled": true},
+                {"name": "DotAbyssMirrorCorridor", "enabled": true}
             ]
         }
     ]

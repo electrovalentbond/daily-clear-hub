@@ -63,9 +63,9 @@ git pull --ff-only
 
 ## Dot Abyss
 
-当前接入面向 Windows 上的 **日文 DMM 客户端「ドットアビスX」**。首次从 DMM GAMES PLAYER 登录游戏并完成引导，将游戏窗口设为 `1280×720`。识别使用游戏窗口截图和支持图像输入的 OpenAI 兼容模型。云端模型会接收截图，费用按所选供应商计。[MaaDotAbyss 使用说明](https://github.com/Azure-Sora/MaaDotAbyss/blob/v0.2.0/README.md)
+当前接入面向 Windows 上的**日文 DMM 客户端「ドットアビス」和「ドットアビスX」**。首次从 DMM GAMES PLAYER 登录游戏并完成引导，将游戏窗口设为 `1280×720`。每日战斗使用本地截图识别。领取类任务使用支持图像输入的 OpenAI 兼容模型，云端模型会接收截图，费用按所选供应商计。[MaaDotAbyss 使用说明](https://github.com/Azure-Sora/MaaDotAbyss/blob/v0.2.0/README.md)
 
-1. 从安装脚本输出复制 `dotabyss project:` 和 `dotabyss Python:` 对应的完整路径，替换以下两个占位符。通过上游界面「模型」页设置 API 地址、密钥和支持图像输入的模型。点「保存」和「设为主力」后退出，日常运行会读取同一份本机配置。
+1. 使用领取类任务时，从安装脚本输出复制 `dotabyss project:` 和 `dotabyss Python:` 对应的完整路径，替换以下两个占位符。通过上游界面「模型」页设置 API 地址、密钥和支持图像输入的模型。点「保存」和「设为主力」后退出，日常运行会读取同一份本机配置。
 
    ```powershell
    Push-Location '<dotabyss project 的实际路径>'
@@ -74,7 +74,8 @@ git pull --ff-only
    ```
 
 2. 导入 `dotabyss AUTO-MAS project:` 对应的适配器目录。控制器选「DMM 游戏窗口」，资源选「日文 DMM 客户端」。「PC 游戏启动方式」选「由脚本自身控制游戏」，并配置 DMM 快捷方式或 UU 加速后启动。在「基本信息」打开「跟随来源目录」，更新 Hub 并重跑安装脚本后点「立即同步」。[快捷方式配置](#从-auto-mas-启动-dmm-游戏) · [UU 启动配置](#学园偶像大师和-dot-abyss)
-3. 先单独运行「领取礼物」或「领取任务奖励」，也可以应用「基础领奖」预设。势力任务、迎击战和探索队任务依赖于模型识别当前画面，先分别验证再放进定时队列。「领取挂机奖励」可能确认装备自动分解，按游戏中已有的分解设置执行。[上游日常任务定义](https://github.com/Azure-Sora/MaaDotAbyss/blob/v0.2.0/tasks/daily.yaml)
+3. 在账号的「任务队列」应用「每日战斗」预设。脚本可从游戏启动画面进入主城，再依次运行探索任务、势力任务、迎击战和活动清体力。只跑战斗时，取消勾选队列中的领取类任务，可以跳过第 1 步的模型设置。探索会左右查找绿色石头奖励，活动仅消耗现有体力刷镜影回廊。势力任务或迎击战败北后会在日志报错并结束本项，队列继续执行后续任务。进入战斗后会开启关闭的 AUTO，并将 1 倍速切到 2 倍速。
+4. 领取类任务可应用「基础领奖」预设。「领取挂机奖励」可能确认装备自动分解，按游戏中已有的分解设置执行。[上游日常任务定义](https://github.com/Azure-Sora/MaaDotAbyss/blob/v0.2.0/tasks/daily.yaml)
 
 ## 从 AUTO-MAS 启动 DMM 游戏
 

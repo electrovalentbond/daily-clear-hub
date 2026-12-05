@@ -419,7 +419,7 @@ function Prepare-DotAbyss {
     $AdapterSource = Join-Path $HubRoot 'integrations\dotabyss-automas'
     $Adapter = Join-Path $ToolsRoot 'dotabyss-automas'
     [IO.Directory]::CreateDirectory($Adapter) | Out-Null
-    foreach ($Item in @('agent.py', 'job.py', 'requirements.txt', 'interface.json', 'resource')) {
+    foreach ($Item in @('agent.py', 'job.py', 'requirements.txt', 'interface.json', 'resource', 'battles')) {
         Copy-Item -LiteralPath (Join-Path $AdapterSource $Item) -Destination $Adapter -Recurse -Force
     }
     $AdapterConfig = @{ hub_root = $HubRoot; dotabyss_root = $Project; dotabyss_revision = $DotAbyssRevision } | ConvertTo-Json

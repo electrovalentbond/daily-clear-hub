@@ -13,16 +13,16 @@ $DmmGames = @{
     gakumas = @{
         Name = '学園アイドルマスター'
         Names = @('学園アイドルマスター', '学园偶像大师', '学マス', 'gakumas')
-        Product = 'gakumas'
+        Products = @('gakumas')
         Class = 'UnityWndClass'
         Title = 'gakumas'
     }
     dotabyss = @{
-        Name = 'ドットアビスX'
-        Names = @('ドットアビスX', 'Dot Abyss X', 'dotabyss')
-        Product = 'dotabyss_x_cl'
+        Name = 'ドットアビス'
+        Names = @('ドットアビス', 'ドットアビスX', 'Dot Abyss', 'Dot Abyss X', 'dotabyss')
+        Products = @('dotabyss_cl', 'dotabyss_x_cl')
         Class = '^UnityWndClass$'
-        Title = '^ドットアビスX$'
+        Title = '^ドットアビスX?$'
     }
 }
 
@@ -50,7 +50,7 @@ function Get-DmmLaunchUri([IO.FileInfo]$Shortcut) {
     }
 
     $Protocol = '^dmmgameplayer://(?:play/[a-z0-9_-]+/(?<Product>[a-z0-9_-]+)/cl/win|(?<Product>[a-z0-9_-]+)/cl/general(?:/[a-z0-9_-]+)?)/?$'
-    if ($Uri -match $Protocol -and $Matches['Product'] -ieq $DmmGames[$Game].Product) {
+    if ($Uri -match $Protocol -and $Matches['Product'] -in $DmmGames[$Game].Products) {
         return $Uri
     }
 }
