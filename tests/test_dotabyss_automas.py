@@ -474,6 +474,109 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertEqual(device.method_calls, [call.park_cursor(), call.screenshot()] * 2)
         sleep.assert_called_once_with(0.2)
 
+    def test_exploration_checks_the_shared_limit_before_looking_for_green_rewards(self):
+        try:
+            import cv2
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, exploration, numbers
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        glyphs = numbers._number_glyphs()
+
+        def list_frame(remaining, limit):
+            frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+            frame[558:576, 367:412] = (70, 49, 58)
+            frame[650:655, 10:1270] = 180  # A single viewport containing the complete list.
+            for name, x, y in (("exploration_list", 107, 23), ("exploration_reward_label", 482, 99),
+                               ("exploration_attempt_label", 304, 558)):
+                asset = common.template(name)
+                height, width = asset.shape[:2]
+                frame[y:y + height, x:x + width] = asset
+            for value, x, width in ((remaining, 378, 8), ("/", 387, 5), (limit, 394, 8)):
+                if value is None:
+                    continue
+                glyph = cv2.resize(glyphs[str(value)].astype(np.uint8), (width, 11),
+                                   interpolation=cv2.INTER_NEAREST_EXACT)
+                frame[562:573, x:x + width][glyph > 0] = 255
+            return frame
+
+        button = (337, 529, 51, 24)
+        for remaining, limit, green_available, expected, should_scan, should_start in (
+            (0, 6, False, "skipped", False, False),
+            (1, 6, True, "skipped", False, False),
+            (6, 6, True, "skipped", False, False),
+            (None, 6, True, "skipped", False, False),
+            (0, 3, True, "done", False, False),
+            (1, 3, False, "skipped", True, False),
+            (1, 3, True, "done", True, True),
+        ):
+            with self.subTest(remaining=remaining, limit=limit, green_available=green_available):
+                device = Mock()
+                device.park_cursor.return_value = False
+                device.screenshot.return_value = list_frame(remaining, limit)
+                elapsed = 0.0
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                def complete_green_quest(_ui, _button):
+                    device.screenshot.return_value = list_frame(0, 3)
+
+                quest = (button, (remaining, limit)) if green_available else None
+                with (
+                    patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance),
+                    patch.object(exploration, "_green_start", return_value=quest) as scan,
+                    patch.object(exploration, "_start_quest", side_effect=complete_green_quest) as start,
+                ):
+                    ui = common.BattleUI(device)
+                    self.assertEqual(exploration.run(ui), expected)
+
+                if should_scan:
+                    scan.assert_called()
+                else:
+                    scan.assert_not_called()
+                if should_start:
+                    start.assert_called_once_with(ui, button)
+                else:
+                    start.assert_not_called()
+                device.click.assert_not_called()
+                device.swipe.assert_not_called()
+
+    def test_exploration_prefers_skip_and_requires_a_verified_sortie_layout(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, exploration
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        def place(frame, name, x, y):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            frame[y:y + height, x:x + width] = asset
+
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        place(frame, "exploration_detail", 560, 33)
+        place(frame, "exploration_green_detail", 962, 174)
+        ui = common.BattleUI(None)
+
+        skip = frame.copy()
+        place(skip, "exploration_skip", 588, 635)
+        place(skip, "exploration_sortie", 821, 635)
+        self.assertEqual(exploration._detail_action(ui, skip), ("skip", (588, 635, 105, 27)))
+
+        place(frame, "exploration_no_skip_cancel", 474, 634)
+        place(frame, "exploration_sortie", 716, 635)
+        self.assertEqual(exploration._detail_action(ui, frame), ("no_skip", (716, 635, 58, 28)))
+
+        frame[624:679, 459:632] = 0
+        self.assertEqual(exploration._detail_action(ui, frame), (None, None))
+
     def test_short_mission_receipt_is_dismissible_during_claim_and_recovery(self):
         try:
             import numpy as np
