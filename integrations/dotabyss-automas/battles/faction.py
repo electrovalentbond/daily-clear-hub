@@ -2,7 +2,9 @@
 
 from time import monotonic, sleep
 
-from .common import ADVENTURES_TITLE, QUEST_DETAIL_TITLE, BattleError
+import numpy as np
+
+from .common import ADVENTURES_TITLE, QUEST_DETAIL_TITLE, REWARD_TAP, BattleError
 from .numbers import read_number
 
 
@@ -14,6 +16,10 @@ DETAIL_BUTTONS = (540, 614, 415, 74)
 SWEEP_PROMPT = (315, 99, 660, 50)
 DETAIL_BUFF = (928, 280, 130, 42)
 ATTEMPT_LIMITS = (("faction_attempt_limit", 3), ("faction_attempt_limit_four", 4))
+SWEEP_REWARD = (540, 488, 203, 70)
+SWEEP_SELECTED = (645, 239, 24, 26)
+SWEEP_LIMIT = (677, 241, 28, 24)
+SORTIE_PROMPT = (365, 354, 145, 55)
 
 
 def _open_list(ui):
@@ -35,8 +41,15 @@ def _remaining_attempts(ui, frame, attempts):
     for name, maximum in ATTEMPT_LIMITS:
         if limit := ui.find(name, frame, region=counter):
             slash_x, slash_y, _, height = limit
-            remaining = read_number(frame, (slash_x - 15, slash_y - 1, 15, height + 2),
-                                    cutoff=0.68, min_height=10, max_difference=0.26)
+            glyph_area = (slash_x - 15, slash_y - 1, 15, height + 2)
+            remaining = read_number(frame, glyph_area, cutoff=0.68, min_height=10, max_difference=0.26)
+            if remaining is None:
+                # Counter text can be tinted when the last free attempt has been consumed.
+                gx, gy, gw, gh = glyph_area
+                glyph = np.repeat(frame[gy:gy + gh, gx:gx + gw].max(axis=2, keepdims=True), 3, axis=2)
+                reading = read_number(glyph, (0, 0, gw, gh), cutoff=0.72, min_height=10, max_difference=0.30)
+                if reading == 0:
+                    return 0
             if remaining is not None and 0 <= remaining <= maximum:
                 return remaining
     return None
@@ -64,9 +77,7 @@ def _cards(ui, *, changed=None):
         frame = ui.capture()
         if ui.close_overlays(frame):
             continue
-        if changed is not None and _close_detail(ui, frame):
-            continue
-        if ui.find("faction_title", frame, region=TITLE):
+        if _visible_list(ui, frame):
             cards = [_card(ui, frame, center) for center in CARD_CENTERS]
             if all(card is not None for card in cards):
                 if changed is None:
@@ -80,65 +91,105 @@ def _cards(ui, *, changed=None):
     raise BattleError("无法读取势力任务的剩余挑战次数")
 
 
-def _close_detail(ui, frame):
-    # 周回奖励关闭后，详情弹窗可能保留在势力列表之上。
-    if ui.find("faction_sweep_popup", frame, region=SWEEP_PROMPT):
-        close = ui.find("faction_sweep_close", frame, region=(978, 16, 60, 55))
-    elif ui.find("faction_detail_buff", frame, region=DETAIL_BUFF):
-        close = ui.find("faction_detail_close", frame, region=(1180, 22, 63, 47))
-    else:
-        return False
-    if close is None:
-        return False
-    ui.click_box(close)
-    return True
+def _visible_list(ui, frame):
+    return ui.find_bright("faction_title", frame, region=TITLE)
 
 
-def _sweep(ui, remaining):
-    ui.wait(("faction_sweep_popup",), region=SWEEP_PROMPT)
-    if remaining > 1:
-        ui.click_box(ui.wait(("faction_max",), region=(848, 229, 97, 82))[1])
-    ui.submit(ui.wait(("faction_sweep_confirm",), region=(645, 611, 203, 80))[1])
-    reward = ui.wait(("faction_sweep_reward",), timeout=30, region=(540, 488, 203, 70))[1]
-    ui.click_box(reward)
+def _visible_sweep(ui, frame):
+    return ui.find_bright("faction_sweep_popup", frame, region=SWEEP_PROMPT)
+
+
+def _visible_detail(ui, frame):
+    return (ui.find_bright("exploration_detail", frame, region=QUEST_DETAIL_TITLE)
+            and ui.find("faction_detail_buff", frame, region=DETAIL_BUFF))
+
+
+def _return_to_list(ui):
+    # 只关闭已成为前景的奖励或详情弹窗，避免点到其下方的开战按钮。
+    def button(frame):
+        if ui.find("faction_sweep_reward", frame, region=SWEEP_REWARD):
+            return REWARD_TAP
+        if _visible_sweep(ui, frame):
+            return ui.find("faction_sweep_close", frame, region=(978, 16, 60, 55))
+        if _visible_detail(ui, frame):
+            return ui.find("faction_detail_close", frame, region=(1180, 22, 63, 47))
+        return None
+
+    ui.navigate(button, lambda frame: _visible_list(ui, frame), description="势力任务列表结算")
+
+
+def _sweep(ui, index, remaining):
+    def counter(frame):
+        if _visible_sweep(ui, frame):
+            return tuple(read_number(frame, area, cutoff=0.70, min_height=10, max_difference=0.27)
+                         for area in (SWEEP_SELECTED, SWEEP_LIMIT))
+        return None, None
+
+    def is_max(frame):
+        return counter(frame) == (remaining, remaining)
+
+    def max_button(frame):
+        selected, limit = counter(frame)
+        if limit == remaining and selected is not None and 0 < selected < remaining:
+            return ui.find("faction_max", frame, region=(848, 229, 97, 82))
+        return None
+
+    def confirm(frame):
+        if is_max(frame):
+            return ui.find("faction_sweep_confirm", frame, region=(645, 611, 203, 80))
+        return None
+
+    def settled(frame):
+        if ui.find("faction_sweep_reward", frame, region=SWEEP_REWARD):
+            return True
+        if _visible_list(ui, frame):
+            card = _card(ui, frame, CARD_CENTERS[index])
+            return card is not None and card[0] < remaining
+        return False
+
+    ui.navigate(max_button, is_max, description="势力任务最大周回次数")
+    ui.navigate(confirm, settled, description="势力任务周回奖励", timeout=30, submit=True)
 
 
 def _challenge(ui, index, remaining):
     def button(frame):
-        if ui.find("faction_title", frame, region=TITLE):
+        if _visible_list(ui, frame):
             card = _card(ui, frame, CARD_CENTERS[index])
             if card is not None and card[0] == remaining:
                 return card[1]
         return None
 
     def opened(frame):
-        return (ui.find("faction_sweep_popup", frame, region=SWEEP_PROMPT)
-                or ui.find("faction_detail_buff", frame, region=DETAIL_BUFF))
+        return _visible_sweep(ui, frame) or _visible_detail(ui, frame)
 
     def detail_button(frame, name):
-        if ui.find_bright("exploration_detail", frame, region=QUEST_DETAIL_TITLE):
+        if _visible_detail(ui, frame):
             return ui.find(name, frame, region=DETAIL_BUTTONS)
         return None
 
     frame = ui.navigate(button, opened, description="势力任务详情")
-    if ui.find("faction_sweep_popup", frame, region=SWEEP_PROMPT):
-        _sweep(ui, remaining)
+    if _visible_sweep(ui, frame):
+        _sweep(ui, index, remaining)
         return
 
     first_clear = ui.find("faction_first_clear", frame, region=(903, 87, 184, 46))
     sweep = ui.find("faction_sweep_option", frame, region=DETAIL_BUTTONS)
     if not first_clear and sweep:
         ui.navigate(lambda current: detail_button(current, "faction_sweep_option"),
-                    lambda current: ui.find("faction_sweep_popup", current, region=SWEEP_PROMPT),
+                    lambda current: _visible_sweep(ui, current),
                     description="势力任务周回确认")
-        _sweep(ui, remaining)
+        _sweep(ui, index, remaining)
         return
 
+    def sortie(frame):
+        if ui.find_bright("faction_sortie_count", frame, region=SORTIE_PROMPT):
+            return ui.find("faction_sortie_confirm", frame, region=(645, 444, 202, 74))
+        return None
+
     ui.navigate(lambda current: detail_button(current, "faction_sortie"),
-                lambda current: ui.find("faction_sortie_count", current, region=(365, 354, 145, 55)),
+                lambda current: sortie(current),
                 description="势力任务出击确认")
-    ui.submit(ui.wait(("faction_sortie_confirm",), region=(645, 444, 202, 74))[1])
-    ui.battle(return_to="faction_detail_buff")
+    ui.battle(start=sortie, return_to="faction_detail_buff")
 
 
 def run(ui):  # 刷取今日开放的势力任务。
@@ -152,5 +203,6 @@ def run(ui):  # 刷取今日开放的势力任务。
             return "done"  # 本轮已经消耗过免费次数。
         index, remaining = available  # 保存当前势力及其剩余次数。
         _challenge(ui, index, remaining)  # 首通用战斗，已可周回时用免费次数扫荡。
+        _return_to_list(ui)  # 关闭奖励和详情，直到回到未被弹窗遮挡的列表。
         cards = _cards(ui, changed=(index, remaining))  # 核对结算结果，未扣次数就结束并报错。
     return "done" if limit else "skipped"  # 没有免费次数时正常跳过。

@@ -5,7 +5,7 @@ from time import monotonic, sleep
 import cv2
 import numpy as np
 
-from .common import BACK_BUTTON, CLAIM_NEXT, BattleError, template
+from .common import BACK_BUTTON, CLAIM_NEXT, BattleError, ClickRetry, template
 
 
 GIFT_ENTRY = (1171, 516, 76, 62)
@@ -23,9 +23,10 @@ MISSION_ENTRY = (1170, 406, 82, 83)
 MISSION_TITLE = (89, 8, 180, 58)
 MISSION_BULK = (991, 516, 263, 107)
 MISSION_PROGRESS = ((610, 77, 617, 449),)
-RECEIPT_TITLE = (473, 30, 329, 153)
-RECEIPT_BODY = (389, 86, 505, 195)
-RECEIPT_OK = (544, 500, 195, 198)
+# The same receipt is vertically centered at different heights as its item count changes.
+RECEIPT_TITLE = (473, 30, 329, 240)
+RECEIPT_BODY = (389, 86, 505, 220)
+RECEIPT_OK = (544, 440, 195, 258)
 
 
 def _pixels(frame, box):
@@ -156,13 +157,12 @@ def _open_from_home(ui, controls, template, region, description):
 def _claim_result(ui, controls, description, proof):
     started = monotonic()
     disabled_since = None
-    unchanged = True
-    retried = False
+    submit = ClickRetry(ui, submit=True)
     while monotonic() < started + 12:
         frame = ui.capture()
         if ui.close_overlays(frame):
             disabled_since = None
-            unchanged = False
+            submit.step(None)
             continue
         if _receipt_action(ui, frame):
             return ui.navigate(
@@ -171,8 +171,10 @@ def _claim_result(ui, controls, description, proof):
                 description=f"{description}结算后的列表",
             )
         panel = controls(ui, frame)
-        unchanged = (unchanged and panel is not None and panel[1] is not None
-                     and all(np.array_equal(_pixels(frame, region), before) for region, before in proof))
+        button = panel[1] if panel and all(
+            np.array_equal(_pixels(frame, region), before) for region, before in proof
+        ) else None
+        submit.step(button)
         if panel and panel[1] is None:
             now = monotonic()
             if disabled_since is None:
@@ -181,10 +183,6 @@ def _claim_result(ui, controls, description, proof):
                 return frame
         else:
             disabled_since = None
-        if unchanged and not retried and monotonic() - started >= 4:
-            # Reissue only if the same enabled claim and undisputed pre-click data persisted.
-            ui.submit(panel[1])
-            retried = True
         sleep(.25)
     raise BattleError(f"点击{description}后未确认领取结果")
 
@@ -202,7 +200,6 @@ def _claim_all(ui, frame, controls, *, max_claims, description, proof_regions):
         if claims == max_claims:
             break
         proof = [(region, _pixels(frame, region).copy()) for region in proof_regions]
-        ui.submit(bulk)
         frame = _claim_result(ui, controls, description, proof)
     raise BattleError(f"未能确认{description}已全部领完")
 

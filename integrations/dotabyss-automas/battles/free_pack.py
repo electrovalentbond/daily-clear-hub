@@ -123,21 +123,29 @@ def _confirm_amount(ui, frame):
 
 
 def _confirm_purchase(ui, open_button=lambda _: None):
+    def confirmation(frame):
+        return _bright_match(ui, "free_pack_dialog_title", frame, DIALOG_TITLE)
+
+    def buy_button(frame):
+        if (confirmation(frame) and _bright_match(ui, "free_pack_dialog_product", frame, DIALOG_PRODUCT)
+                and _confirm_amount(ui, frame) == 0):
+            return ui.find("free_pack_dialog_purchase", frame, region=DIALOG_PURCHASE)
+        return None
+
     frame = ui.navigate(
         open_button,
-        lambda frame: _bright_match(ui, "free_pack_dialog_title", frame, DIALOG_TITLE),
+        confirmation,
         description="商店购买确认窗",
         timeout=12,
     )
-    product = _bright_match(ui, "free_pack_dialog_product", frame, DIALOG_PRODUCT)
-    buy = ui.find("free_pack_dialog_purchase", frame, region=DIALOG_PURCHASE)
-    if product and buy and _confirm_amount(ui, frame) == 0:
-        ui.submit(buy)
-        return
-    cancel = ui.find("free_pack_dialog_cancel", frame, region=DIALOG_CANCEL, threshold=0.87)
-    if cancel:
-        ui.click_box(cancel)
-    raise BattleError("未能核对购买确认中的每日免费礼包和 0 DMM 点数", status="blocked")
+    if not buy_button(frame):
+        ui.navigate(lambda current: ui.find("free_pack_dialog_cancel", current, region=DIALOG_CANCEL, threshold=0.87)
+                    if confirmation(current) else None,
+                    lambda current: not confirmation(current), description="取消礼包购买确认", timeout=8)
+        raise BattleError("未能核对购买确认中的每日免费礼包和 0 DMM 点数", status="blocked")
+
+    ui.navigate(buy_button, lambda current: _close_receipt(ui, current) or _claimed_today(ui, current),
+                description="每日免费礼包已领取或出现领取回执", timeout=25, submit=True)
 
 
 def _free_listing_button(ui, frame):

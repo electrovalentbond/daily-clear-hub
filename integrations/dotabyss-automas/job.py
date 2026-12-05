@@ -7,6 +7,7 @@ import json
 import sys
 from importlib import import_module
 from pathlib import Path
+from tempfile import gettempdir
 
 
 TASK_HANDLERS = {
@@ -21,7 +22,7 @@ TASK_HANDLERS = {
 }
 
 
-def run_local_task(task, ui, report):
+def run_local_task(task, ui, report, *, record_failure=False):
     from battles.common import BattleError
 
     module, handler = TASK_HANDLERS[task]
@@ -31,6 +32,8 @@ def run_local_task(task, ui, report):
             status = run(ui)
         except BattleError as exc:
             report(str(exc))
+            if record_failure:
+                save_failure_frame(task, ui, report)
             recovered = recover_home(ui, report)
             if attempt or exc.status != "wrong_scene" or ui.submitted or not recovered:
                 return exc.status
@@ -38,6 +41,20 @@ def run_local_task(task, ui, report):
         else:
             recover_home(ui, report)
             return status
+
+
+def save_failure_frame(task, ui, report):
+    import cv2
+
+    path = Path(gettempdir()) / "daily-clear-dotabyss" / f"{task}.png"
+    try:
+        wrote, image = cv2.imencode(".png", ui.capture())
+        if wrote:
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(image.tobytes())
+            report(f"恢复前截图 {path}")
+    except (OSError, RuntimeError, cv2.error):
+        pass  # Diagnostics must not change the task's recovery outcome.
 
 
 def recover_home(ui, report):
@@ -49,7 +66,7 @@ def recover_home(ui, report):
     return True
 
 
-def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
+def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_failure=False) -> str:
     # Isolated Python does not put the adapter's directory on sys.path.
     sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path.cwd())]
     try:
@@ -83,10 +100,11 @@ def task_status(task: str, hwnd: int, report=lambda _message: None) -> str:
         if frame.shape[:2] != (720, 1280):
             return "resolution"
         ui = BattleUI(device)
+        ui.report = report
         if task == "prepare_home":
             ui.home()
             return "done"
-        return run_local_task(task, ui, report)
+        return run_local_task(task, ui, report, record_failure=record_failure)
     except BattleError as exc:
         report(str(exc))
         return exc.status
@@ -104,7 +122,7 @@ def main() -> None:
     args = parser.parse_args()
     details = []
     try:
-        status = task_status(args.task, args.hwnd, details.append)
+        status = task_status(args.task, args.hwnd, details.append, record_failure=True)
     except Exception:
         status = "error"
     result = {"task": args.task, "status": status}

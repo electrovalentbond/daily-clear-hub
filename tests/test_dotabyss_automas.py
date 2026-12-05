@@ -269,6 +269,97 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertEqual(device.click.call_args_list, [call(50, 30), call(52, 29)] * 2 + [call(50, 30)])
         self.assertTrue(all(later - earlier >= 2 for earlier, later in zip(click_times, click_times[1:])))
 
+    def test_submit_only_retries_a_continuously_visible_confirmation(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        for accepted_first, expected_clicks in ((False, 2), (True, 1)):
+            with self.subTest(accepted_first=accepted_first):
+                elapsed = 0.0
+                click_times = []
+                device = Mock()
+                ui = common.BattleUI(device)
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                def screenshot():
+                    if accepted_first and click_times:
+                        since = elapsed - click_times[0]
+                        if since < 1.5:
+                            return "loading"
+                        return "receipt" if since > 7 else "confirm"
+                    return "receipt" if len(click_times) == 2 else "confirm"
+
+                device.screenshot.side_effect = screenshot
+                device.click.side_effect = lambda *_: click_times.append(elapsed)
+                with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance), patch.object(
+                    ui, "close_overlays", return_value=False,
+                ):
+                    result = ui.navigate(
+                        lambda frame: (40, 20, 20, 20) if frame == "confirm" else None,
+                        lambda frame: frame == "receipt",
+                        description="领取回执", submit=True,
+                    )
+
+                self.assertEqual(result, "receipt")
+                self.assertTrue(ui.submitted)
+                self.assertEqual(device.click.call_args_list, [call(50, 30)] * expected_clicks)
+                if expected_clicks == 2:
+                    self.assertGreaterEqual(click_times[1] - click_times[0], common.SUBMIT_RETRY_SECONDS)
+
+    def test_battle_retries_auto_and_reward_dismissal_without_repeating_speed(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        elapsed = 0.0
+        scene = "battle"
+        auto = (900, 652, 20, 20)
+        speed = (1040, 652, 20, 20)
+        taps = {(910, 662): 0, (1050, 662): 0, (2, 2): 0}
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def find(name, frame, **_):
+            if frame == "battle":
+                return {
+                    "common_pause": (1190, 660, 20, 20),
+                    "common_auto_off": auto if taps[(910, 662)] < 2 else None,
+                    "common_speed_off": speed if not taps[(1050, 662)] else None,
+                }.get(name)
+            if frame == "reward" and name == "common_claim_next":
+                return (550, 650, 20, 20)
+            return None
+
+        def click(x, y):
+            nonlocal scene
+            taps[(x, y)] += 1
+            if scene == "battle" and taps[(910, 662)] == 2 and taps[(1050, 662)]:
+                scene = "reward"
+            if scene == "reward" and taps[(2, 2)] == 2:
+                scene = "home"
+
+        device = SimpleNamespace(screenshot=lambda: scene, click=click)
+        ui = common.BattleUI(device)
+        with (
+            patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance),
+            patch.object(ui, "find", side_effect=find), patch.object(ui, "find_bright", side_effect=find),
+            patch.object(ui, "close_overlays", return_value=False),
+            patch.object(ui, "_navigation_visible", side_effect=lambda frame: frame == "home"),
+        ):
+            ui.battle()
+
+        self.assertEqual(taps, {(910, 662): 2, (1050, 662): 1, (2, 2): 2})
+
     def test_home_recovers_through_a_skip_confirmation_and_quest_details(self):
         try:
             import numpy as np
@@ -364,6 +455,26 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertEqual(device.method_calls, [call.park_cursor(), call.screenshot()] * 2)
         sleep.assert_called_once_with(0.2)
 
+    def test_short_mission_receipt_is_dismissible_during_claim_and_recovery(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import claims, common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for name, x, y in (("claims_receipt_title", 558, 172), ("claims_receipt_body", 454, 249),
+                           ("claims_ok", 618, 495)):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            frame[y:y + height, x:x + width] = asset
+
+        ui = common.BattleUI(None)
+        self.assertEqual(claims._receipt_ok(ui, frame), (618, 495, 45, 31))
+        self.assertEqual(ui._recovery_button(frame), (618, 495, 45, 31))
+
     def test_free_pack_confirms_only_matching_product_at_zero_dmm_points(self):
         try:
             import numpy as np
@@ -374,6 +485,11 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
 
         glyphs = numbers._number_glyphs()
+        receipt = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for name, x, y in (("free_pack_receipt", 561, 45), ("free_pack_receipt_ok", 603, 623)):
+            anchor = common.template(name)
+            height, width = anchor.shape[:2]
+            receipt[y:y + height, x:x + width] = anchor
         for amount, product, currency, can_claim in (
             ("0", True, True, True),
             ("500", True, True, False),
@@ -396,8 +512,14 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                     frame[579:595, left:left + 12] = glyphs[digit][..., None] * 255
 
                 device = Mock()
-                device.screenshot.return_value = frame
-                with patch.object(common, "sleep"):
+                device.screenshot.side_effect = lambda: receipt if device.click.call_count else frame
+                elapsed = 0.0
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance):
                     if can_claim:
                         free_pack._confirm_purchase(common.BattleUI(device))
                         device.click.assert_called_once_with(741, 649)

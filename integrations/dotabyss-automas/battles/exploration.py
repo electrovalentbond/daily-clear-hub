@@ -7,7 +7,8 @@ import time
 import cv2
 import numpy as np
 
-from .common import BattleError
+from .common import BattleError, template
+from .numbers import read_number
 
 
 HEADER = (85, 10, 220, 50)
@@ -15,6 +16,11 @@ LIST = "exploration_list"
 TEAM = "exploration_team"
 DETAIL = "exploration_detail"
 DETAIL_HEADER = (520, 12, 250, 62)
+REWARD_HEADER = (0, 89, 1280, 37)
+ENTRY = (974, 472, 290, 68)
+NOTICE = (60, 210, 158, 397)
+SKIP_PROMPT = (470, 215, 340, 80)
+SKIP_COUNT = (550, 300, 177, 33)
 MAX_SWIPES = 18
 DAILY_ATTEMPTS = 3
 
@@ -26,86 +32,84 @@ def _team_tab(ui, frame):
 
 
 def _list_entry(ui, frame):
-    if ui.find(TEAM, frame, region=HEADER):
-        return ui.find("exploration_entry", frame, region=(974, 472, 290, 68), threshold=.84)
-    return None
+    if not ui.find_bright(TEAM, frame, region=HEADER):
+        return None
+    if button := ui.find("exploration_entry", frame, region=ENTRY, threshold=.84):
+        return button
+    if not ui.find("exploration_quest_notice", frame, region=NOTICE, threshold=.84):
+        return None
+    # The attraction banner can animate behind the dark, fixed 探索クエスト text.
+    x, y, w, h = ENTRY
+    panel = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
+    text = cv2.cvtColor(template("exploration_entry_text"), cv2.COLOR_BGR2GRAY)
+    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(
+        (panel < 125).astype(np.uint8), (text < 125).astype(np.uint8), cv2.TM_CCOEFF_NORMED
+    ))
+    return (x + left, y + top, text.shape[1], text.shape[0]) if score >= .82 else None
+
+
+def _list_ready(ui, frame):
+    return (ui.find_bright(LIST, frame, region=HEADER)
+            and ui.find_bright("exploration_reward_label", frame, region=REWARD_HEADER, threshold=.86))
 
 
 def _open_list(ui):
     frame = ui.capture()
-    if ui.find(LIST, frame, region=HEADER):
-        return frame
-    if not ui.find(TEAM, frame, region=HEADER):
+    if ui.find_bright(LIST, frame, region=HEADER):
+        return ui.navigate(lambda _frame: None, lambda current: _list_ready(ui, current),
+                           description="探索任务列表中的奖励")
+    if not ui.find_bright(TEAM, frame, region=HEADER):
         ui.home()
         ui.navigate(
             lambda current: _team_tab(ui, current),
-            lambda current: ui.find(TEAM, current, region=HEADER),
+            lambda current: ui.find_bright(TEAM, current, region=HEADER),
             description="探索队页面",
         )
 
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        frame = ui.capture()
-        if ui.close_overlays(frame):
-            continue
-        if _list_entry(ui, frame):
-            return ui.navigate(
-                lambda current: _list_entry(ui, current),
-                lambda current: ui.find(LIST, current, region=HEADER),
-                description="探索任务列表",
-            )
-        time.sleep(.25)
-
-    if ui.find(TEAM, ui.capture(), region=HEADER):
-        return None
-    raise BattleError("未能打开探索任务列表")
+    return ui.navigate(lambda current: _list_entry(ui, current), lambda current: _list_ready(ui, current),
+                       description="探索任务列表及其中的奖励")
 
 
-def _free_attempt_available(ui, frame, center):
+def _free_attempts(ui, frame, center):
     suffix = ui.find("exploration_attempt_suffix", frame,
                      region=(center + 10, 554, min(54, 1270 - center), 29), threshold=.84)
     if not suffix:
-        raise BattleError("未能确认探索任务的免费次数")
-
-    # The first digit of [N/3] is the shared count. A zero has a tall central hole.
+        raise BattleError("未能确认探索任务的免费次数", status="wrong_scene")
     x, y, _, height = suffix
-    glyph = cv2.cvtColor(frame[y:y + height, x - 13:x - 1], cv2.COLOR_BGR2GRAY)
-    if int(glyph.max()) - int(glyph.min()) < 30:
-        raise BattleError("未能读取探索任务的免费次数")
-    _, ink = cv2.threshold(glyph, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
-    contours, hierarchy = cv2.findContours(ink, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-    if hierarchy is None or cv2.countNonZero(ink) < 7:
-        raise BattleError("未能读取探索任务的免费次数")
-    for contour, tree in zip(contours, hierarchy[0]):
-        _, top, _, hole_height = cv2.boundingRect(contour)
-        if tree[3] >= 0 and hole_height >= 6 and top < height // 2 < top + hole_height:
-            return False
-    return True
+    remaining = read_number(frame, (x - 13, y, 11, height), min_height=8, max_difference=.26)
+    if remaining not in range(DAILY_ATTEMPTS + 1):
+        raise BattleError("未能读取探索任务的免费次数", status="wrong_scene")
+    return remaining
 
 
 def _green_start(ui, frame):
-    # The reward and the start button move together when the quest list scrolls.
-    # Overlap the search regions so a button on a tile boundary is still found.
+    # Inspect rewards first, including when a card is only partly in the viewport.
     for left in range(0, 1280, 300):
-        start = ui.find("exploration_start", frame,
-                        region=(left, 522, min(360, 1280 - left), 39))
-        if not start:
-            continue
-        center = start[0] + start[2] // 2
-        reward_left = center + 108
-        if reward_left >= 1280 - 44:
-            continue
         reward = ui.find("exploration_green_card", frame,
-                         region=(reward_left, 128, min(100, 1280 - reward_left), 57), threshold=.84)
-        if reward:
-            return start, _free_attempt_available(ui, frame, center)
+                         region=(left, 120, min(360, 1280 - left), 75), threshold=.84)
+        if not reward:
+            continue
+        reward_center = reward[0] + reward[2] // 2
+        label_left = max(0, reward_center - 55)
+        if not ui.find("exploration_reward_label", frame,
+                       region=(label_left, 89, min(110, 1280 - label_left), 37), threshold=.86):
+            continue
+        expected_center = reward_center - 156
+        if expected_center < 27:
+            continue  # The matching card control has not scrolled into view yet.
+        start_left = max(0, expected_center - 45)
+        start = ui.find("exploration_start", frame, region=(start_left, 516, 90, 47), threshold=.86)
+        if not start:
+            raise BattleError("已识别绿色石头奖励，未能核对同一张卡片的开始按钮", status="wrong_scene")
+        center = start[0] + start[2] // 2
+        return start, _free_attempts(ui, frame, center)
     return None
 
 
 def _scroll_thumb(frame):
     # The light handle sits inside a dark track just under the cards.
-    track = frame[648:660, 8:1272]
-    lit_columns = np.flatnonzero((track.min(axis=2) >= 140).sum(axis=0) >= 2)
+    track = frame[647:662, 8:1272]
+    lit_columns = np.flatnonzero((track.min(axis=2) >= 132).sum(axis=0) >= 2)
     if lit_columns.size < 48 or lit_columns[-1] - lit_columns[0] + 1 > lit_columns.size + 6:
         return None
     return int(lit_columns[0]) + 8, int(lit_columns[-1]) + 8
@@ -114,20 +118,30 @@ def _scroll_thumb(frame):
 def _scroll(ui, direction, previous):
     # Short, slow swipes keep part of the previous set of cards in view.
     start, end = (910, 450) if direction > 0 else (450, 910)
-    ui.swipe(start, 300, end, 300, duration=1050)
-    observed = None
-    deadline = time.monotonic() + 4
-    while time.monotonic() < deadline:
-        time.sleep(.25)
-        frame = ui.capture()
-        if not ui.find(LIST, frame, region=HEADER):
-            continue
-        thumb = _scroll_thumb(frame)
-        if thumb is not None and (thumb[0] - previous[0]) * direction > 2:
-            if observed is not None and abs(thumb[0] - observed[0]) <= 2:
-                return frame
-            observed = thumb
-    raise BattleError("探索任务列表滑动后未能确认位置")
+    for _ in range(2):
+        ui.swipe(start, 300, end, 300, duration=1050)
+        observed = None
+        unchanged = True
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            time.sleep(.25)
+            frame = ui.capture()
+            thumb = _scroll_thumb(frame) if _list_ready(ui, frame) else None
+            if thumb is None:
+                unchanged = False
+                continue
+            moved = (thumb[0] - previous[0]) * direction
+            if thumb != previous:
+                unchanged = False
+            if moved > 2:
+                if observed is not None and abs(thumb[0] - observed[0]) <= 2:
+                    if moved > .75 * (previous[1] - previous[0]):
+                        raise BattleError("探索任务列表滑动跨度过大，无法确认已扫描所有卡片", status="wrong_scene")
+                    return frame
+                observed = thumb
+        if not unchanged:
+            break
+    raise BattleError("探索任务列表滑动后未能确认位置", status="wrong_scene")
 
 
 def _find_green_quest(ui, frame):
@@ -137,53 +151,90 @@ def _find_green_quest(ui, frame):
             if quest is not None:
                 return quest
             thumb = _scroll_thumb(frame)
-            if thumb is None or (thumb[0] <= 12 if direction < 0 else thumb[1] >= 1267):
+            if thumb is None:
+                raise BattleError("未能读取探索列表的滚动条，无法确认所有卡片均已扫描", status="wrong_scene")
+            if thumb[0] <= 12 if direction < 0 else thumb[1] >= 1267:
                 break
             frame = _scroll(ui, direction, thumb)
         else:
-            raise BattleError("探索任务列表扫描超时")
+            raise BattleError("探索任务列表扫描超时", status="wrong_scene")
+    return None
+
+
+def _green_detail(ui, frame):
+    return (ui.find_bright(DETAIL, frame, region=DETAIL_HEADER)
+            and ui.find("exploration_green_detail", frame, region=(940, 140, 115, 100), threshold=.84))
+
+
+def _gold_control(ui, frame, name, region):
+    box = ui.find(name, frame, region=region)
+    if box:
+        x, y, w, h = box
+        blue, green, red = np.median(frame[y:y + h, x:x + w], axis=(0, 1))
+        if blue < 90 and green >= 153 and red >= 225:
+            return box
     return None
 
 
 def _start_quest(ui, start):
     def start_button(frame):
-        if not ui.find(LIST, frame, region=HEADER):
+        if not _list_ready(ui, frame):
             return None
         quest = _green_start(ui, frame)
         if quest and quest[1] and abs(quest[0][0] - start[0]) <= 4:
             return quest[0]
         return None
 
-    frame = ui.navigate(start_button, lambda current: ui.find(DETAIL, current, region=DETAIL_HEADER),
+    frame = ui.navigate(start_button, lambda current: ui.find_bright(DETAIL, current, region=DETAIL_HEADER),
                         description="绿色石头探索任务详情")
-    if not ui.find("exploration_green_detail", frame, region=(940, 140, 115, 100), threshold=.84):
-        raise BattleError("探索任务详情未显示绿色石头奖励")
+    if not _green_detail(ui, frame):
+        raise BattleError("探索任务详情未显示绿色石头奖励", status="wrong_scene")
 
-    skip = ui.find("exploration_skip", frame, region=(548, 624, 168, 55))
-    if skip:
-        ui.click_box(skip)
-        ui.wait(("exploration_skip_prompt",), region=(470, 215, 340, 80))
-        _, confirm = ui.wait(("exploration_confirm_skip",), region=(670, 470, 180, 65))
-        ui.submit(confirm)
+    def skip_button(current):
+        if _green_detail(ui, current):
+            return ui.find_bright("exploration_skip", current, region=(548, 624, 168, 55))
+        return None
+
+    def skip_prompt(current):
+        return ui.find_bright("exploration_skip_prompt", current, region=SKIP_PROMPT)
+
+    if skip_button(frame):
+        prompt = ui.navigate(skip_button, skip_prompt, description="绿色石头探索的跳过确认")
+        x, y, w, h = SKIP_COUNT
+        remaining = prompt[y:y + h, x:x + w].copy()
+
+        def enter(current):
+            if skip_prompt(current) and np.array_equal(current[y:y + h, x:x + w], remaining):
+                return _gold_control(ui, current, "exploration_confirm_skip", (670, 470, 180, 65))
+            return None
+
     else:
-        sortie = ui.find("exploration_sortie", frame, region=(687, 624, 250, 55))
-        if not sortie:
-            raise BattleError("探索任务详情缺少可用的出击按钮")
-        ui.submit(sortie)
-    ui.battle(return_to=DETAIL)
+        def enter(current):
+            if _green_detail(ui, current):
+                return _gold_control(ui, current, "exploration_sortie", (687, 624, 250, 55))
+            return None
+
+    ui.battle(start=enter, return_to=DETAIL)
     frame = ui.capture()
-    if ui.find(DETAIL, frame, region=DETAIL_HEADER):
+    if ui.find_bright(DETAIL, frame, region=DETAIL_HEADER):
+        def close_detail(current):
+            if ui.find_bright(DETAIL, current, region=DETAIL_HEADER):
+                return ui.find("exploration_detail_close", current, region=(1176, 13, 75, 65))
+            return None
+
         # Skip results can leave the quest detail open over the list.
-        _, close = ui.wait(("exploration_detail_close",), region=(1176, 13, 75, 65))
-        ui.click_box(close)
-        ui.wait((LIST, TEAM), region=HEADER)
+        ui.navigate(close_detail, lambda current: ui.find_bright(LIST, current, region=HEADER)
+                    or ui.find_bright(TEAM, current, region=HEADER), description="关闭探索详情后的列表")
 
 
 def run(ui):
     for completed in range(DAILY_ATTEMPTS):
-        frame = _open_list(ui)
-        quest = _find_green_quest(ui, frame) if frame is not None else None
-        if quest is None or not quest[1]:
+        quest = _find_green_quest(ui, _open_list(ui))
+        if quest is None:
+            ui.report("已检查探索列表，没有发现奖励为绿色石头的任务")
+            return "done" if completed else "skipped"
+        if not quest[1]:
+            ui.report("探索任务的当日免费次数已用完")
             return "done" if completed else "skipped"
         _start_quest(ui, quest[0])
     return "done"

@@ -17,6 +17,7 @@ PAUSE_BUTTON = (1170, 645, 96, 62)
 RESULT_TITLE = (0, 0, 365, 90)
 RESULT_NEXT = (1115, 600, 164, 98)
 CLAIM_NEXT = (525, 420, 225, 299)
+REWARD_TAP = (0, 0, 4, 4)
 GAME_START = (470, 609, 349, 102)
 INTRO_SKIP = (1134, 0, 146, 65)
 SOUND_NOTICE = (430, 397, 413, 64)
@@ -26,8 +27,10 @@ CONFIRM_TITLE = (500, 60, 280, 332)
 CONFIRM_CANCEL = (417, 373, 238, 211)
 QUEST_DETAIL_TITLE = (520, 12, 250, 62)
 QUEST_DETAIL_CLOSE = (1176, 13, 75, 65)
-SCENE_STABLE_SECONDS = 0.45
-NAVIGATION_RETRY_SECONDS = 2.0
+SCENE_STABLE_SECONDS = 0.70
+CLICK_INTERVAL_SECONDS = 0.85
+CLICK_RETRY_SECONDS = 2.0
+SUBMIT_RETRY_SECONDS = 5.0
 
 
 class BattleError(RuntimeError):
@@ -43,10 +46,46 @@ def template(name):
     return cv2.imdecode(pixels, cv2.IMREAD_COLOR)
 
 
+class ClickRetry:
+    """Reconfirm the same live control before sending or repeating an input."""
+
+    def __init__(self, ui, *, submit=False, offsets=((0, 0),)):
+        self.ui = ui
+        self.submit = submit
+        self.offsets = offsets
+        self.clicks = 0
+        self._button = None
+        self._seen_at = 0
+        self._retry_at = 0
+        self._interrupted = False
+
+    def step(self, button):
+        now = monotonic()
+        if button != self._button:
+            if self.submit and self.clicks:
+                self._interrupted = True
+            self._button = button
+            self._seen_at = now
+            return False
+        if (not button or self._interrupted or (self.submit and self.clicks >= 2)
+                or now < self._retry_at or now - self._seen_at < SCENE_STABLE_SECONDS):
+            return False
+        x, y, w, h = button
+        dx, dy = self.offsets[self.clicks % len(self.offsets)]
+        if not self.ui._click(x + w // 2 + dx, y + h // 2 + dy, submit=self.submit):
+            return False
+        self.clicks += 1
+        self._retry_at = monotonic() + (SUBMIT_RETRY_SECONDS if self.submit else CLICK_RETRY_SECONDS)
+        return True
+
+
 class BattleUI:
     def __init__(self, device):
         self.device = device
         self.submitted = False
+        self.report = lambda _message: None
+        self._next_input_at = 0
+        self._overlay_click = ClickRetry(self)
 
     def capture(self):
         park_cursor = getattr(self.device, "park_cursor", None)
@@ -89,56 +128,46 @@ class BattleUI:
             sleep(0.25)
         raise BattleError(f"等待游戏界面超时（{' / '.join(names)}）")
 
-    def click(self, x, y):
+    def _click(self, x, y, *, submit):
+        if monotonic() < self._next_input_at:
+            return False
+        if submit:
+            self.submitted = True
         self.device.click(x, y)
-        sleep(0.35)
+        self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
+        return True
 
-    def click_box(self, box):
-        x, y, width, height = box
-        self.click(x + width // 2, y + height // 2)
-
-    def submit(self, box):
-        """Record a possible game-state change before sending its input."""
-        self.submitted = True
-        self.click_box(box)
-
-    def navigate(self, find_button, arrived, *, description, timeout=15, offsets=((0, 0),)):
+    def navigate(self, find_button, arrived, *, description, timeout=15,
+                 offsets=((0, 0),), submit=False):
         """Wait for a stable control or destination, retrying only on the verified source."""
         deadline = monotonic() + timeout
-        next_click_at = 0
-        clicks = 0
-        arrival_since = button_since = None
-        previous_button = None
+        click = ClickRetry(self, submit=submit, offsets=offsets)
+        arrival_since = None
         while monotonic() < deadline:
             frame = self.capture()
-            if self.close_overlays(frame):
-                arrival_since = button_since = previous_button = None
-                continue
             now = monotonic()
-            if arrived(frame):
-                button_since = previous_button = None
+            if self.close_overlays(frame):
+                click.step(None)
+                arrival_since = None
+            elif arrived(frame):
+                click.step(None)
                 if arrival_since is None:
                     arrival_since = now
                 elif now - arrival_since >= SCENE_STABLE_SECONDS:
                     return frame
             else:
                 arrival_since = None
-                button = find_button(frame)
-                if button != previous_button:
-                    previous_button = button
-                    button_since = now
-                elif button and now >= next_click_at and now - button_since >= SCENE_STABLE_SECONDS:
-                    x, y, width, height = button
-                    dx, dy = offsets[clicks % len(offsets)]
-                    self.click_box((x + dx, y + dy, width, height))
-                    clicks += 1
-                    next_click_at = monotonic() + NAVIGATION_RETRY_SECONDS
+                click.step(find_button(frame))
             sleep(0.25)
-        raise BattleError(f"未能打开{description}（入口点击 {clicks} 次）", status="wrong_scene")
+        raise BattleError(f"未能确认{description}（点击 {click.clicks} 次）",
+                          status="blocked" if submit and click.clicks else "wrong_scene")
 
     def swipe(self, x1, y1, x2, y2, duration=450):
+        delay = self._next_input_at - monotonic()
+        if delay > 0:
+            sleep(delay)
         self.device.swipe(x1, y1, x2, y2, duration)
-        sleep(0.45)
+        self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
 
     def _overlay_button(self, frame):
         if self.find_bright("common_exit_title", frame, region=(530, 181, 231, 66)):
@@ -156,14 +185,13 @@ class BattleUI:
 
     def close_overlays(self, frame):
         if self.find_bright("common_disassembly", frame, region=(520, 15, 245, 65)):
-            if cancel := self._disassembly_cancel(frame):
-                self.click_box(cancel)
+            # Recovery owns this confirmation and can retry its verified Cancel.
             raise BattleError("已遇到装备自动分解确认，请处理装备后再执行", status="blocked")
         close = self._overlay_button(frame)
+        self._overlay_click.step(close)
         if close:
-            self.click_box(close)
-            return True
-        return False
+            sleep(0.25)
+        return close is not None
 
     def _navigation_visible(self, frame):
         return (
@@ -201,13 +229,18 @@ class BattleUI:
             return self._disassembly_cancel(frame)
         if close := self._overlay_button(frame):
             return close
-        if (self.find_bright("common_failed", frame, region=RESULT_TITLE, threshold=.86)
-                or self.find_bright("common_clear", frame, region=RESULT_TITLE, threshold=.86)):
-            return self.find_bright("common_next", frame, region=RESULT_NEXT)
         if self.find_bright("common_claim_next", frame, region=CLAIM_NEXT, threshold=.85):
-            return (0, 0, 4, 4)  # The settlement UI advances on a tap in the top-left corner.
-        if self.find_bright("claims_receipt_title", frame, region=(473, 30, 329, 153), threshold=.86):
-            return self.find("claims_ok", frame, region=(544, 500, 195, 198))
+            return REWARD_TAP  # The settlement UI advances on a tap in the top-left corner.
+        if (self.find("common_failed", frame, region=RESULT_TITLE, threshold=.86)
+                or self.find("common_clear", frame, region=RESULT_TITLE, threshold=.86)):
+            return self.find_bright("common_next", frame, region=RESULT_NEXT)
+        if self.find_bright("claims_receipt_title", frame, region=(473, 30, 329, 240), threshold=.86):
+            ok = self.find("claims_ok", frame, region=(544, 440, 195, 258))
+            if ok:
+                x, y, width, height = ok
+                blue, green, red = np.median(frame[y:y + height, x:x + width], axis=(0, 1))
+                if red >= 225 and green >= 153 and blue < 88:
+                    return ok
         if self.find_bright("interception_skip_message", frame, region=(493, 245, 297, 53)):
             return self.find_bright("interception_skip_cancel", frame, region=(429, 450, 200, 85))
         if self.find_bright("common_confirm", frame, region=CONFIRM_TITLE, threshold=.87):
@@ -227,9 +260,7 @@ class BattleUI:
     def home(self):
         deadline = monotonic() + 40
         last_prompt = None
-        next_click_at = 0
-        previous_target = None
-        target_since = None
+        click = ClickRetry(self)
         home_seen_at = None
         while monotonic() < deadline:
             frame = self.capture()
@@ -239,24 +270,16 @@ class BattleUI:
                 if last_prompt is None:
                     deadline = now + 60
                 last_prompt, box = prompt
-                target = (last_prompt, box)
             else:
                 box = self._recovery_button(frame)
-                target = ("return", box) if box else None
-            if not target and self.home_visible(frame):
+            if not box and self.home_visible(frame):
                 if home_seen_at is None:
                     home_seen_at = now
                 elif now - home_seen_at >= 0.75:
                     return
             else:
                 home_seen_at = None
-            if target != previous_target:
-                previous_target = target
-                target_since = now
-                next_click_at = now
-            elif target and now >= next_click_at and now - target_since >= SCENE_STABLE_SECONDS:
-                self.click_box(target[1])
-                next_click_at = monotonic() + NAVIGATION_RETRY_SECONDS
+            click.step(box)
             sleep(0.25)
         if last_prompt in {"login_reward", "login_bonus"}:
             raise BattleError("登录奖励界面未进入主城，请检查游戏画面", status="wrong_scene")
@@ -277,60 +300,70 @@ class BattleUI:
 
         self.navigate(find_quest_tab, arrived, description="任务选择页")
 
-    def battle(self, *, return_to=None):
+    def _battle_visible(self, frame):
+        return (self.find("common_pause", frame, region=PAUSE_BUTTON)
+                or self.find("common_clear", frame, region=RESULT_TITLE, threshold=.86)
+                or self.find("common_failed", frame, region=RESULT_TITLE, threshold=.86)
+                or self.find("common_claim_next", frame, region=CLAIM_NEXT, threshold=.85))
+
+    def battle(self, *, return_to=None, start=None):
         """Enable battle controls and dismiss verified settlement screens."""
+        if start is not None:
+            self.navigate(start, self._battle_visible, description="战斗入场", timeout=30, submit=True)
         deadline = monotonic() + 240
         entry_deadline = monotonic() + 30
         controls_seen = False
         cleared = False
         defeated = False
-        clicks = {"auto": 0, "speed": 0}
-        retry_at = {}
-
-        def try_click(name, box):
-            if box and monotonic() >= retry_at.get(name, 0):
-                self.click_box(box)
-                retry_at[name] = monotonic() + NAVIGATION_RETRY_SECONDS
-                return True
-            return False
+        settlement = ClickRetry(self)
+        controls = {name: ClickRetry(self) for name in ("auto", "speed")}
+        returned_since = None
 
         while monotonic() < deadline:
             frame = self.capture()
-            if self.find("common_failed", frame, region=RESULT_TITLE, threshold=0.86):
-                if not defeated:
-                    deadline = min(deadline, monotonic() + 12)
+            box = None
+            failed = self.find("common_failed", frame, region=RESULT_TITLE, threshold=0.86)
+            if failed and not defeated:
+                deadline = min(deadline, monotonic() + 12)
                 defeated = True
-                next_box = self.find("common_next", frame, region=RESULT_NEXT)
-                try:
-                    try_click("result", next_box)
-                except (OSError, RuntimeError) as exc:
-                    raise BattleError("战斗失败，结算页无法返回", status="defeat") from exc
+            if self.close_overlays(frame):
+                settlement.step(None)
+                returned_since = None
+                continue
+            if self.find_bright("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85):
+                box = REWARD_TAP
+                cleared = not defeated
+            elif failed:
+                box = self.find_bright("common_next", frame, region=RESULT_NEXT)
             elif defeated:
                 raise BattleError("战斗失败，已结束本项日常", status="defeat")
-            elif self.close_overlays(frame):
-                continue
             elif self.find("common_clear", frame, region=RESULT_TITLE, threshold=0.86):
-                next_box = self.find("common_next", frame, region=RESULT_NEXT)
-                if try_click("result", next_box):
-                    cleared = True
-            elif self.find("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85):
-                if try_click("reward", (0, 0, 4, 4)):
-                    cleared = True
+                box = self.find_bright("common_next", frame, region=RESULT_NEXT)
+                cleared = True
             elif cleared and (self._navigation_visible(frame) or (return_to and self.find(return_to, frame))):
-                return
+                now = monotonic()
+                if returned_since is None:
+                    returned_since = now
+                elif now - returned_since >= SCENE_STABLE_SECONDS:
+                    return
+                settlement.step(None)
+                sleep(0.25)
+                continue
             elif self.find("common_pause", frame, region=PAUSE_BUTTON):
                 controls_seen = True
                 # The white AUTO button and white single arrow are the two off states.
                 for name, x in (("auto", 898), ("speed", 1034)):
                     target = self.find(f"common_{name}_off", frame, region=(x, 653, 150, 51))
-                    if target:
-                        if clicks[name] >= 5 and monotonic() >= retry_at[name]:
-                            raise BattleError(f"未能开启战斗{'AUTO' if name == 'auto' else '倍速'}")
-                        if try_click(name, target):
-                            clicks[name] += 1
-                            break
+                    controls[name].step(target)
             elif not (controls_seen or cleared or defeated) and monotonic() > entry_deadline:
                 raise BattleError("未识别到战斗界面或结算画面")
+            returned_since = None
+            try:
+                settlement.step(box)
+            except (OSError, RuntimeError) as exc:
+                if defeated:
+                    raise BattleError("战斗失败，结算页无法返回", status="defeat") from exc
+                raise
             sleep(0.35)
 
         if defeated:
