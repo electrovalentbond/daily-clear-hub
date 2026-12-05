@@ -11,6 +11,7 @@ import numpy as np
 IMAGES = Path(__file__).with_name("images")
 HOME_NAV = (84, 615, 94, 94)
 QUEST_NAV = (762, 615, 102, 94)
+ADVENTURES_TITLE = (90, 7, 145, 60)
 BACK_BUTTON = (0, 0, 100, 79)
 PAUSE_BUTTON = (1170, 645, 96, 62)
 RESULT_TITLE = (0, 0, 365, 90)
@@ -78,6 +79,26 @@ class BattleUI:
         x, y, width, height = box
         self.click(x + width // 2, y + height // 2)
 
+    def navigate(self, find_button, arrived, *, description, timeout=15):
+        """Retry a navigation tap only while its source and button can be verified."""
+        deadline = monotonic() + timeout
+        next_click_at = monotonic()
+        clicks = 0
+        while monotonic() < deadline:
+            frame = self.capture()
+            if self.close_overlays(frame):
+                continue
+            if arrived(frame):
+                return frame
+            if clicks < 3 and monotonic() >= next_click_at:
+                button = find_button(frame)
+                if button:
+                    self.click_box(button)
+                    clicks += 1
+                    next_click_at = monotonic() + 2
+            sleep(0.25)
+        raise BattleError(f"未能打开{description}（入口点击 {clicks} 次）", status="wrong_scene")
+
     def swipe(self, x1, y1, x2, y2, duration=450):
         self.device.swipe(x1, y1, x2, y2, duration)
         sleep(0.45)
@@ -134,7 +155,7 @@ class BattleUI:
         if self._startup_prompt(frame):
             self.home()
 
-    def _home_visible(self, frame):
+    def home_visible(self, frame):
         box = self.find("common_home_active", frame, region=HOME_NAV)
         if not box:
             return False
@@ -165,7 +186,7 @@ class BattleUI:
                     retry_at = monotonic() + 1.5
                 sleep(0.25)
                 continue
-            if self._home_visible(frame):
+            if self.home_visible(frame):
                 now = monotonic()
                 if home_seen_at is None:
                     home_seen_at = now
@@ -186,12 +207,19 @@ class BattleUI:
         raise BattleError("无法回到游戏主页，请检查当前游戏画面", status="wrong_scene")
 
     def adventures(self):
-        if self.find("common_adventures", region=(90, 7, 145, 60)):
+        def arrived(frame):
+            return self.find("common_adventures", frame, region=ADVENTURES_TITLE)
+
+        if arrived(self.capture()):
             return
         self.home()
-        _, quest = self.wait("common_quest_tab", region=QUEST_NAV)
-        self.click_box(quest)
-        self.wait("common_adventures", region=(90, 7, 145, 60))
+
+        def find_quest_tab(frame):
+            if self.home_visible(frame):
+                return self.find("common_quest_tab", frame, region=QUEST_NAV)
+            return None
+
+        self.navigate(find_quest_tab, arrived, description="任务选择页")
 
     def battle(self, *, return_to=None):
         """Enable battle controls and dismiss verified settlement screens."""

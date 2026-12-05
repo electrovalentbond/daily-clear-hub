@@ -2,7 +2,7 @@
 
 from time import monotonic, sleep
 
-from .common import BattleError
+from .common import ADVENTURES_TITLE, BattleError
 from .numbers import read_number
 
 
@@ -12,6 +12,24 @@ TITLE = (96, 12, 180, 48)
 CARD_CENTERS = (142, 391, 640, 889, 1139)
 DETAIL_BUTTONS = (540, 614, 415, 74)
 SWEEP_PROMPT = (315, 99, 660, 50)
+
+
+def _open_list(ui):
+    # 书签标题在插图下方，使用标题定位书签后点卡片内的插图。
+    offsets = iter((-44, -20, -75))
+
+    def button(frame):
+        if not ui.find("common_adventures", frame, region=ADVENTURES_TITLE):
+            return None
+        anchor = ui.find("faction_entry", frame, region=ENTRY)
+        anchor = anchor or ui.find("faction_campaign_entry", frame, region=ENTRY)
+        if anchor:
+            x, y, width, height = anchor
+            return x, y + next(offsets, -44), width, height
+        return None
+
+    ui.navigate(button, lambda frame: ui.find("faction_title", frame, region=TITLE),
+                description="势力任务列表")
 
 
 def _card(ui, frame, center):
@@ -104,7 +122,7 @@ def _challenge(ui, button, remaining):
 
 def run(ui):  # 刷取今日开放的势力任务。
     ui.adventures()  # 进入任务选择页。
-    ui.click_box(ui.wait(("faction_entry",), region=ENTRY)[1])  # 点击当日势力任务书签。
+    _open_list(ui)  # 核对常规或活动中的势力书签并进入列表后再读取次数。
     cards = _cards(ui)  # 读取五张势力卡片的剩余次数。
     limit = sum(remaining for remaining, _ in cards)  # 以初始免费次数作为执行上限。
     for _ in range(limit):  # 每轮只在上轮次数确实减少后继续。

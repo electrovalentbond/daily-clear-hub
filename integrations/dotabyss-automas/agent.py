@@ -39,7 +39,7 @@ TASK_STATUS = {
     "wrong_scene": "游戏不在预期界面，请回到游戏主页后重试",
     "error": "上游执行异常，请检查游戏与模型配置",
     "setup": "上游依赖未就绪，请重新运行 setup-windows.ps1 -Games dotabyss",
-    "model": "未读到有效的本机模型配置，请在 MaaDotAbyss 模型页保存并选择多模态模型",
+    "model": "未读到有效的本机模型配置，请打开安装脚本输出的 dotabyss project 中的 MaaDotAbyss，保存多模态模型并设为主力",
     "window": "无法连接已选的 DMM 游戏窗口，请打开游戏并保持在桌面上",
     "resolution": "请在游戏内将窗口分辨率设为 1280×720",
 }

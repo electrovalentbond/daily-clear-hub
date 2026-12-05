@@ -235,3 +235,41 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertEqual(device.click.call_args_list, [
             call(744, 480), call(642, 520), call(642, 520), call(1215, 31), call(537, 481),
         ])
+
+    def test_navigation_retries_an_ignored_click_and_waits_through_loading(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        elapsed = 0.0
+        click_times = []
+        device = Mock()
+        ui = common.BattleUI(device)
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def screenshot():
+            if len(click_times) < 2:
+                return "parent"
+            if elapsed < click_times[-1] + 3:
+                return "loading"
+            return "detail"
+
+        device.screenshot.side_effect = screenshot
+        device.click.side_effect = lambda *_: click_times.append(elapsed)
+        with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance), patch.object(
+            ui, "close_overlays", return_value=False,
+        ):
+            result = ui.navigate(
+                lambda frame: (40, 20, 20, 20) if frame == "parent" else None,
+                lambda frame: frame == "detail",
+                description="关卡详情",
+            )
+
+        self.assertEqual(result, "detail")
+        self.assertEqual(device.click.call_args_list, [call(50, 30), call(50, 30)])
+        self.assertGreaterEqual(click_times[1] - click_times[0], 2)

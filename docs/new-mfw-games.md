@@ -65,7 +65,7 @@ git pull --ff-only
 
 当前接入面向 Windows 上的**日文 DMM 客户端「ドットアビス」和「ドットアビスX」**。首次从 DMM GAMES PLAYER 登录游戏并完成引导，将游戏窗口设为 `1280×720`。每日战斗使用本地截图识别。领取类任务使用支持图像输入的 OpenAI 兼容模型，云端模型会接收截图，费用按所选供应商计。[MaaDotAbyss 使用说明](https://github.com/Azure-Sora/MaaDotAbyss/blob/v0.2.0/README.md)
 
-1. 使用领取类任务时，从安装脚本输出复制 `dotabyss project:` 和 `dotabyss Python:` 对应的完整路径，替换以下两个占位符。通过上游界面「模型」页设置 API 地址、密钥和支持图像输入的模型。点「保存」和「设为主力」后退出，日常运行会读取同一份本机配置。
+1. 使用领取类任务时，从安装脚本输出复制 `dotabyss project:` 和 `dotabyss Python:` 对应的完整路径，替换以下两个占位符。通过上游界面「模型」页设置 API 地址、密钥和支持图像输入的模型。点「保存」和「设为主力」后退出，日常运行会读取同一份本机配置。日志提示「未读到有效的本机模型配置」时，请用下列命令打开托管实际使用的 MaaDotAbyss 项目，检查该项目里的模型设置。
 
    ```powershell
    Push-Location '<dotabyss project 的实际路径>'

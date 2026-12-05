@@ -19,27 +19,41 @@ MAX_SWIPES = 18
 DAILY_ATTEMPTS = 3
 
 
+def _team_tab(ui, frame):
+    if ui.home_visible(frame):
+        return ui.find("exploration_tab", frame, region=(900, 646, 126, 48))
+    return None
+
+
+def _list_entry(ui, frame):
+    if ui.find(TEAM, frame, region=HEADER):
+        return ui.find("exploration_entry", frame, region=(974, 472, 290, 68), threshold=.84)
+    return None
+
+
 def _open_list(ui):
     frame = ui.capture()
     if ui.find(LIST, frame, region=HEADER):
         return frame
     if not ui.find(TEAM, frame, region=HEADER):
         ui.home()
-        _, tab = ui.wait(("exploration_tab",), region=(900, 646, 126, 48))
-        ui.click_box(tab)
-        ui.wait((TEAM,), region=HEADER)
+        ui.navigate(
+            lambda current: _team_tab(ui, current),
+            lambda current: ui.find(TEAM, current, region=HEADER),
+            description="探索队页面",
+        )
 
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         frame = ui.capture()
         if ui.close_overlays(frame):
             continue
-        if ui.find(TEAM, frame, region=HEADER):
-            entry = ui.find("exploration_entry", frame, region=(974, 472, 290, 68), threshold=.84)
-            if entry:
-                ui.click_box(entry)
-                ui.wait((LIST,), region=HEADER)
-                return ui.capture()
+        if _list_entry(ui, frame):
+            return ui.navigate(
+                lambda current: _list_entry(ui, current),
+                lambda current: ui.find(LIST, current, region=HEADER),
+                description="探索任务列表",
+            )
         time.sleep(.25)
 
     if ui.find(TEAM, ui.capture(), region=HEADER):

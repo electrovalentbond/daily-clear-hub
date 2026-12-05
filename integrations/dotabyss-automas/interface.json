@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "description": "游戏窗口设为 1280×720。战斗日常使用本地截图识别，领取类任务需要在 MaaDotAbyss 配置支持图片输入的模型。",
     "controller": [
         {
