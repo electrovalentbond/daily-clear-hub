@@ -20,6 +20,8 @@ REWARD_HEADER = (0, 89, 1280, 37)
 ENTRY = (974, 472, 290, 68)
 ENTRY_TAP = (1060, 470, 124, 48)
 NOTICE = (60, 210, 158, 397)
+SKIP_BUTTON = (548, 624, 168, 55)
+SKIP_TAP = (588, 635, 105, 27)
 SKIP_PROMPT = (470, 215, 340, 80)
 SKIP_COUNT = (550, 300, 177, 33)
 MAX_SWIPES = 18
@@ -215,21 +217,35 @@ def _gold_control(ui, frame, name, region):
     return None
 
 
+def _skip_caption(frame):
+    x, y, w, h = SKIP_BUTTON
+    area = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
+    caption = cv2.cvtColor(template("exploration_skip"), cv2.COLOR_BGR2GRAY)
+    # Native details use the same caption at slightly different font sizes.
+    for percent in (100, 98, 96, 94, 92, 90, 102, 104, 106, 108, 110):
+        scale = percent / 100
+        resized = caption if percent == 100 else cv2.resize(
+            caption, None, fx=scale, fy=scale,
+            interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC,
+        )
+        _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(area, resized, cv2.TM_CCOEFF_NORMED))
+        if score >= .86:
+            height, width = resized.shape
+            return x + left, y + top, width, height
+    return None
+
+
 def _detail_action(ui, frame):
     if not _green_detail(ui, frame):
         return None, None
 
     # In three-button details, the central Skip label can be white or muted gray.
-    x, y, w, h = (548, 624, 168, 55)
-    area = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
-    caption = cv2.cvtColor(template("exploration_skip"), cv2.COLOR_BGR2GRAY)
-    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(area, caption, cv2.TM_CCOEFF_NORMED))
-    if score >= .86:
-        height, width = caption.shape
-        x, y = x + left, y + top
+    if box := _skip_caption(frame):
+        x, y, width, height = box
         blue, green, red = np.median(frame[y:y + height, x:x + width], axis=(0, 1))
         if min(blue, green, red) >= 193 or (blue < 90 and green >= 153 and red >= 225):
-            return "skip", (x, y, width, height)
+            # Keep the tap stable even if two captures match different caption scales.
+            return "skip", SKIP_TAP
         if 140 <= blue <= 177 and 130 <= green <= 167 and 120 <= red <= 157:
             if sortie := _gold_control(ui, frame, "exploration_sortie", (790, 624, 145, 55)):
                 return "disabled_skip", sortie

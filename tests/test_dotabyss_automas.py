@@ -231,6 +231,40 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             call(744, 480), call(642, 520), call(642, 520), call(1215, 31), call(537, 481), call(48, 36),
         ])
 
+    def test_startup_closes_the_browser_notice_with_the_left_control(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        def place(frame, name, x, y):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            frame[y:y + height, x:x + width] = asset
+
+        home = np.zeros((720, 1280, 3), dtype=np.uint8)
+        place(home, "common_home_active", 101, 640)
+        notice = home // 2
+        place(notice, "common_web_copy", 370, 313)
+        place(notice, "claims_close", 498, 463)
+        place(notice, "common_sound_ok", 650, 455)
+
+        device = Mock()
+        device.screenshot.side_effect = lambda: home if device.click.call_count >= 2 else notice
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance):
+            common.BattleUI(device).home()
+
+        self.assertEqual(device.click.call_args_list, [call(536, 477), call(536, 477)])
+
     def test_navigation_retries_an_ignored_click_and_waits_through_loading(self):
         try:
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
@@ -548,6 +582,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
 
     def test_exploration_prefers_skip_and_requires_a_verified_sortie_layout(self):
         try:
+            import cv2
             import numpy as np
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
@@ -570,12 +605,41 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         place(skip, "exploration_sortie", 821, 635)
         self.assertEqual(exploration._detail_action(ui, skip), ("skip", (588, 635, 105, 27)))
 
+        skip[624:679, 548:716] = 0
+        small_caption = cv2.resize(common.template("exploration_skip"), None, fx=.94, fy=.94,
+                                   interpolation=cv2.INTER_AREA)
+        height, width = small_caption.shape[:2]
+        skip[636:636 + height, 589:589 + width] = small_caption
+        self.assertEqual(exploration._detail_action(ui, skip), ("skip", (588, 635, 105, 27)))
+
         place(frame, "exploration_no_skip_cancel", 474, 634)
         place(frame, "exploration_sortie", 716, 635)
         self.assertEqual(exploration._detail_action(ui, frame), ("no_skip", (716, 635, 58, 28)))
 
         frame[624:679, 459:632] = 0
         self.assertEqual(exploration._detail_action(ui, frame), (None, None))
+
+    def test_idle_reward_recognizes_the_partly_filled_chest_from_both_anchors(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, idle
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for name, x, y in (("idle_chest_open_gems", 1134, 615), ("idle_chest_open_body", 1154, 648)):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            frame[y:y + height, x:x + width] = asset
+
+        ui = common.BattleUI(None)
+        self.assertEqual(idle._chest(ui, frame), ("filled", idle.OPEN_CHEST_BUTTON))
+        frame[650:681, 1114:1147] = (0, 240, 252)
+        self.assertEqual(idle._chest(ui, frame), ("filled", idle.OPEN_CHEST_BUTTON))
+        frame[644:687, 1150:1201] = 0
+        self.assertEqual(idle._chest(ui, frame), (None, None))
 
     def test_short_mission_receipt_is_dismissible_during_claim_and_recovery(self):
         try:

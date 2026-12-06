@@ -6,6 +6,9 @@ from .common import CLAIM_NEXT, REWARD_TAP, BattleError, ClickRetry
 
 
 CHEST = (1065, 600, 177, 108)
+OPEN_CHEST_GEMS = (1130, 611, 59, 39)
+OPEN_CHEST_BODY = (1150, 644, 51, 43)
+OPEN_CHEST_BUTTON = (1110, 621, 74, 48)
 REWARD_TITLE = (495, 35, 290, 91)
 REWARD_SUMMARY = (61, 536, 182, 65)
 DISMANTLE_TITLE = (520, 15, 245, 65)
@@ -16,6 +19,10 @@ def _chest(ui, frame):
     filled = ui.find("idle_chest_filled", frame, region=CHEST)
     if filled:
         return "filled", filled
+    # 中等积累时只在宝箱上方显示宝石，以宝石和箱身确认入口，避开闪光和倒计时。
+    if (ui.find("idle_chest_open_gems", frame, region=OPEN_CHEST_GEMS)
+            and ui.find("idle_chest_open_body", frame, region=OPEN_CHEST_BODY)):
+        return "filled", OPEN_CHEST_BUTTON
     closed = ui.find("idle_chest_closed", frame, region=CHEST)
     return ("closed", closed) if closed else (None, None)
 

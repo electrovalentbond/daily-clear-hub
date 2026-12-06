@@ -23,6 +23,10 @@ INTRO_SKIP = (1134, 0, 146, 65)
 SOUND_NOTICE = (430, 397, 413, 64)
 SOUND_OK = (631, 450, 238, 65)
 LOGIN_REWARD_TITLE = (500, 165, 280, 91)
+WEB_NOTICE = (325, 285, 630, 90)
+WEB_CLOSE_BUTTON = (400, 420, 270, 115)
+WEB_CLOSE_LABEL = (430, 445, 211, 70)
+WEB_CLOSE_ICON = (888, 187, 64, 56)
 CONFIRM_TITLE = (500, 60, 280, 332)
 CONFIRM_CANCEL = (417, 373, 238, 211)
 QUEST_DETAIL_TITLE = (520, 12, 250, 62)
@@ -175,8 +179,11 @@ class BattleUI:
             if not close:
                 raise BattleError("退出游戏确认弹窗未关闭", status="blocked")
             return close
-        if self.find("common_web_copy", frame, region=(325, 285, 630, 90)):
-            return self.find_bright("common_web_close", frame, region=(400, 420, 270, 115))
+        if self.find_bright("common_web_copy", frame, region=WEB_NOTICE):
+            # A client variant has the same notice and a narrower Close button.
+            return (self.find_bright("common_web_close", frame, region=WEB_CLOSE_BUTTON)
+                    or self.find_bright("claims_close", frame, region=WEB_CLOSE_LABEL)
+                    or self.find("exploration_detail_close", frame, region=WEB_CLOSE_ICON))
         return (self.find_bright("common_login_close", frame, region=(535, 620, 210, 91))
                 or self.find("common_offer_close", frame, region=(1170, 0, 110, 100)))
 
