@@ -24,6 +24,8 @@ SKIP_BUTTON = (548, 624, 168, 55)
 SKIP_TAP = (588, 635, 105, 27)
 SKIP_PROMPT = (470, 215, 340, 80)
 SKIP_COUNT = (550, 300, 177, 33)
+SKIP_CONFIRM = (670, 470, 180, 65)
+SKIP_CONFIRM_TAP = (694, 488, 98, 26)
 MAX_SWIPES = 18
 DAILY_ATTEMPTS = 3
 EVENT_DAILY_ATTEMPTS = 6
@@ -217,6 +219,16 @@ def _gold_control(ui, frame, name, region):
     return None
 
 
+def _skip_confirmation_button(ui, frame):
+    if not ui.find_bright("exploration_skip_prompt", frame, region=SKIP_PROMPT):
+        return None
+    # The same gold caption has two widths. Keep the input target stable across both.
+    if (_gold_control(ui, frame, "exploration_confirm_skip", SKIP_CONFIRM)
+            or _gold_control(ui, frame, "interception_skip_confirm_alt", SKIP_CONFIRM)):
+        return SKIP_CONFIRM_TAP
+    return None
+
+
 def _skip_caption(frame):
     x, y, w, h = SKIP_BUTTON
     area = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
@@ -307,8 +319,8 @@ def _start_quest(ui, start):
 
         def enter(current):
             count = current[y:y + h, x:x + w].min(axis=2) >= 200
-            if skip_prompt(current) and np.array_equal(count, remaining):
-                return _gold_control(ui, current, "exploration_confirm_skip", (670, 470, 180, 65))
+            if np.array_equal(count, remaining):
+                return _skip_confirmation_button(ui, current)
             return None
 
     else:

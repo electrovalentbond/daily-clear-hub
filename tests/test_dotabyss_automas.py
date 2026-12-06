@@ -619,6 +619,62 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         frame[624:679, 459:632] = 0
         self.assertEqual(exploration._detail_action(ui, frame), (None, None))
 
+    def test_exploration_skip_confirmation_accepts_both_button_types(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, exploration
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        prompt = common.template("exploration_skip_prompt")
+        prompt_area = (slice(240, 240 + prompt.shape[0]), slice(494, 494 + prompt.shape[1]))
+        ui = common.BattleUI(None)
+        confirmations = []
+        for name, x, y in (("exploration_confirm_skip", 694, 488), ("interception_skip_confirm_alt", 690, 484)):
+            with self.subTest(button=name):
+                button = common.template(name)
+                button_area = (slice(y, y + button.shape[0]), slice(x, x + button.shape[1]))
+                frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                frame[button_area] = button
+                self.assertIsNone(exploration._skip_confirmation_button(ui, frame))
+
+                frame[prompt_area] = prompt
+                self.assertEqual(exploration._skip_confirmation_button(ui, frame), (694, 488, 98, 26))
+                confirmations.append(frame)
+
+                dim_button = frame.copy()
+                dim_button[button_area] //= 2
+                self.assertIsNone(exploration._skip_confirmation_button(ui, dim_button))
+                dim_prompt = frame.copy()
+                dim_prompt[prompt_area] //= 2
+                self.assertIsNone(exploration._skip_confirmation_button(ui, dim_prompt))
+
+        elapsed = 0.0
+        capture_count = 0
+        receipt = np.zeros((720, 1280, 3), dtype=np.uint8)
+        device = Mock()
+        device.park_cursor.return_value = False
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def capture():
+            # The first tap is ignored; alternating variants must keep the control stable.
+            nonlocal capture_count
+            capture_count += 1
+            return receipt if device.click.call_count >= 2 else confirmations[capture_count % 2]
+
+        device.screenshot.side_effect = capture
+        ui = common.BattleUI(device)
+        with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance):
+            result = ui.navigate(lambda frame: exploration._skip_confirmation_button(ui, frame),
+                                 lambda frame: frame is receipt, description="跳过结算", submit=True)
+        self.assertIs(result, receipt)
+        self.assertEqual(device.click.call_args_list, [call(743, 501), call(743, 501)])
+
     def test_idle_reward_recognizes_the_partly_filled_chest_from_both_anchors(self):
         try:
             import numpy as np
