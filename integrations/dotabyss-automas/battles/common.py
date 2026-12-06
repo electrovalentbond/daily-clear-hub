@@ -31,6 +31,8 @@ CONFIRM_TITLE = (500, 60, 280, 332)
 CONFIRM_CANCEL = (417, 373, 238, 211)
 QUEST_DETAIL_TITLE = (520, 12, 250, 62)
 QUEST_DETAIL_CLOSE = (1176, 13, 75, 65)
+SESSION_TITLE = (489, 14, 302, 66)
+SESSION_BODY = (380, 314, 527, 78)
 SCENE_STABLE_SECONDS = 0.70
 CLICK_INTERVAL_SECONDS = 0.85
 CLICK_RETRY_SECONDS = 2.0
@@ -41,6 +43,12 @@ class BattleError(RuntimeError):
     def __init__(self, message, *, status="failed"):
         super().__init__(message)
         self.status = status
+
+
+class SessionExpired(BattleError):
+    def __init__(self, frame):
+        super().__init__("游戏显示错误代码 403，本轮操作已中断", status="session_expired")
+        self.frame = frame
 
 
 @lru_cache(maxsize=None)
@@ -95,7 +103,25 @@ class BattleUI:
         park_cursor = getattr(self.device, "park_cursor", None)
         if park_cursor is not None and park_cursor() is True:
             sleep(0.2)
-        return self.device.screenshot()
+        frame = self.device.screenshot()
+        if isinstance(frame, np.ndarray) and frame.shape == (720, 1280, 3) and self._session_expired(frame):
+            raise SessionExpired(frame)
+        return frame
+
+    def _session_expired(self, frame):
+        if not self.find_bright("common_session_title", frame, region=SESSION_TITLE):
+            return False
+        body = self.find_bright("common_session_body", frame, region=SESSION_BODY)
+        if not body:
+            return False
+        x, y, _, height = body
+        # A whole-line match can tolerate a different final digit. Verify 403 on its own.
+        code = self.find_bright("common_session_403", frame, region=(x + 391, y, 65, height), threshold=.97)
+        if not code:
+            return False
+        x, y, width, height = code
+        following = frame[y:y + height, x + width:x + width + 22]
+        return np.count_nonzero(following.min(axis=2) >= 200) < 8
 
     def find(self, name, frame=None, *, region=None, threshold=0.90):
         image = self.capture() if frame is None else frame

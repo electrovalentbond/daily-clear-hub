@@ -71,6 +71,8 @@ git pull --ff-only
 4. 「基础领奖」预设包含领取礼物和领取任务奖励。也可以添加「领取挂机奖励」和「领取每日免费礼包」。挂机结算按游戏中已有的装备自动分解设置处理，免费礼包会核对价格为 0 DMM 点数。
 5. 日常结束后要退出游戏时，在普通任务队列末尾添加「关闭游戏」。MaaFramework 会结束当前托管绑定窗口对应的游戏进程。[MaaFramework 的 Win32 关闭实现](https://github.com/MaaXYZ/MaaFramework/blob/v5.16.1/source/MaaWin32ControlUnit/Manager/Win32ControlUnitMgr.cpp#L337-L368)
 
+**403 恢复**。启动、领奖和战斗共用 403 弹窗识别。触发后暂停点击，等 60 秒后关闭当前游戏，结束本次尝试。启用上面的 DMM 或 UU 启动前置，并将托管「运行配置 → 代理重试次数限制」设为至少 `2`。这样还有剩余尝试时，AUTO-MAS 会通过前置任务启动游戏，绑定新窗口后按队列重新执行。保持按控制器规则自动匹配游戏窗口。[AUTO-MAS 重试与启动前置](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/tools/embedded/runner_task.py)
+
 ## 从 AUTO-MAS 启动 DMM 游戏
 
 以下步骤使用 DMM 官方快捷方式。加速和启动也可以交给同一个 UU 前置任务。[UU 启动配置](#学园偶像大师和-dot-abyss)

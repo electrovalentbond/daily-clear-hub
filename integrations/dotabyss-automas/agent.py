@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 
 from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
@@ -13,6 +14,8 @@ from maa.custom_action import CustomAction
 INSTALL_CONFIG = Path(__file__).with_name("local.json")
 JOB = Path(__file__).with_name("job.py")
 STARTUP_TASK = "prepare_home"
+SESSION_COOLDOWN_SECONDS = 60
+WINDOW_CLOSE_SECONDS = 10
 BATTLE_TASKS = {
     "adventure_forces": "势力任务",
     "adventure_intercept": "迎击战",
@@ -42,6 +45,7 @@ TASK_STATUS = {
     "setup": "本机依赖未就绪，请重新运行 setup-windows.ps1 -Games dotabyss",
     "window": "无法连接已选的 DMM 游戏窗口，请打开游戏并保持在桌面上",
     "resolution": "请在游戏内将窗口分辨率设为 1280×720",
+    "session_expired": "游戏显示错误代码 403",
 }
 
 
@@ -113,6 +117,50 @@ def fail_task(context, task):
     return False
 
 
+def close_stale_game(tasker):
+    controller = tasker.controller
+    if not controller.connected:
+        return True
+    job = controller.post_stop_app("")
+    deadline = monotonic() + WINDOW_CLOSE_SECONDS
+    while not tasker.stopping:
+        # StopApp starts an asynchronous Win32 process exit. AUTO-MAS reruns the
+        # launch pretask only once the old game window actually disappears.
+        if not controller.connected:
+            return True
+        if job.job_id <= 0 or job.failed or monotonic() >= deadline:
+            break
+        sleep(0.25)
+    return False
+
+
+def recover_session(context):
+    tasker = context.tasker
+    print(f"[ERROR] 像素深渊出现 403，暂停操作 {SESSION_COOLDOWN_SECONDS} 秒后重新启动游戏", flush=True)
+    deadline = monotonic() + SESSION_COOLDOWN_SECONDS
+    while not tasker.stopping:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        sleep(min(1, remaining))
+    if tasker.stopping:
+        return False
+
+    try:
+        closed = close_stale_game(tasker)
+    except (OSError, RuntimeError):
+        closed = False
+    if tasker.stopping:
+        return False
+    if closed:
+        print("已关闭出现 403 的游戏，交由 AUTO-MAS 重试并重新启动", flush=True)
+    else:
+        print("[ERROR] 无法关闭出现 403 的游戏窗口，请关闭游戏后重新运行托管", flush=True)
+    # The current action has to return before this tasker stop can finish.
+    tasker.post_stop()
+    return False
+
+
 @AgentServer.custom_action("DailyClearDotAbyss")
 class DailyClearDotAbyss(CustomAction):
     def run(self, context, argv):
@@ -133,6 +181,8 @@ class DailyClearDotAbyss(CustomAction):
         except (ImportError, OSError, RuntimeError):
             print("Dot Abyss 任务未能运行或已停止，请检查本机安装与调度状态", flush=True)
             return fail_task(context, task)
+        if status == "session_expired":
+            return recover_session(context)
         if status == "defeat" and task in CONTINUE_AFTER_DEFEAT:
             # A handled defeat is terminal. A failed Maa node can make AUTO-MAS retry the queue.
             print(f"[ERROR] {BATTLE_TASKS[task]}战斗失败，继续执行后续日常", flush=True)

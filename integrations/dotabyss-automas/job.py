@@ -23,13 +23,15 @@ TASK_HANDLERS = {
 
 
 def run_local_task(task, ui, report, *, record_failure=False):
-    from battles.common import BattleError
+    from battles.common import BattleError, SessionExpired
 
     module, handler = TASK_HANDLERS[task]
     run = getattr(import_module(f"battles.{module}"), handler)
     for attempt in range(2):
         try:
             status = run(ui)
+        except SessionExpired:
+            raise
         except BattleError as exc:
             report(str(exc))
             if record_failure:
@@ -47,23 +49,30 @@ def run_local_task(task, ui, report, *, record_failure=False):
             return status
 
 
-def save_failure_frame(task, ui, report):
+def save_failure_frame(task, ui, report, *, frame=None):
     import cv2
+    from battles.common import SessionExpired
 
     path = Path(gettempdir()) / "daily-clear-dotabyss" / f"{task}.png"
     try:
-        wrote, image = cv2.imencode(".png", ui.capture())
+        wrote, image = cv2.imencode(".png", ui.capture() if frame is None else frame)
         if wrote:
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(image.tobytes())
             report(f"恢复前截图 {path}")
+    except SessionExpired:
+        raise
     except (OSError, RuntimeError, cv2.error):
         pass  # Diagnostics must not change the task's recovery outcome.
 
 
 def recover_home(ui, report):
+    from battles.common import SessionExpired
+
     try:
         ui.home()
+    except SessionExpired:
+        raise
     except (OSError, RuntimeError) as exc:
         report(f"返回主城失败（{exc}）")
         return False
@@ -74,7 +83,7 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
     # Isolated Python does not put the adapter's directory on sys.path.
     sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path.cwd())]
     try:
-        from battles.common import BattleError, BattleUI
+        from battles.common import BattleError, BattleUI, SessionExpired
         from dotabyss_agent.device import DeviceError, GameDevice, Toolkit
     except (ImportError, OSError):
         return "setup"
@@ -100,15 +109,19 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
         if not device.ctrl.set_screenshot_use_raw_size(True):
             return "window"
         device.bring_to_front()
-        frame = device.screenshot()
-        if frame.shape[:2] != (720, 1280):
-            return "resolution"
         ui = BattleUI(device)
         ui.report = report
+        if ui.capture().shape[:2] != (720, 1280):
+            return "resolution"
         if task == "prepare_home":
             ui.home()
             return "done"
         return run_local_task(task, ui, report, record_failure=record_failure)
+    except SessionExpired as exc:
+        report(str(exc))
+        if record_failure:
+            save_failure_frame(f"{task}-403", ui, report, frame=exc.frame)
+        return exc.status
     except BattleError as exc:
         report(str(exc))
         return exc.status

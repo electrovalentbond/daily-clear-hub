@@ -104,6 +104,66 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 self.assertEqual(handled, task in {"adventure_forces", "adventure_intercept"})
                 self.assertIn("战斗失败", output.getvalue())
 
+    def test_403_in_any_task_waits_then_closes_the_bound_app_and_stops_the_attempt(self):
+        for task in self.agent.TASKS:
+            with self.subTest(task=task):
+                elapsed = 0.0
+                tasker = Mock(stopping=False)
+                tasker.controller.connected = True
+                closure = tasker.controller.post_stop_app.return_value
+                closure.job_id = 1
+                closure.failed = False
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    self.assertLessEqual(seconds, 1)
+                    tasker.post_stop.assert_not_called()
+                    if elapsed < 60:
+                        tasker.controller.post_stop_app.assert_not_called()
+                    else:
+                        tasker.controller.post_stop_app.assert_called_once_with("")
+                        tasker.controller.connected = False
+                    elapsed += seconds
+
+                with (
+                    patch.object(self.agent, "monotonic", lambda: elapsed),
+                    patch.object(self.agent, "sleep", advance),
+                    patch.object(self.agent, "execute_task", return_value="session_expired") as execute,
+                    redirect_stdout(StringIO()) as output,
+                ):
+                    context = SimpleNamespace(tasker=tasker)
+                    args = SimpleNamespace(custom_action_param=json.dumps({"task": task}))
+                    self.assertFalse(self.agent.DailyClearDotAbyss().run(context, args))
+
+                execute.assert_called_once_with(context, task)
+                self.assertEqual(elapsed, 60.25)
+                self.assertEqual(tasker.mock_calls, [call.controller.post_stop_app(""), call.post_stop()])
+                self.assertIn("AUTO-MAS 重试", output.getvalue())
+
+    def test_stopping_during_403_wait_leaves_the_game_open(self):
+        tasker = Mock(stopping=False)
+
+        def stop(_seconds):
+            tasker.stopping = True
+
+        with patch.object(self.agent, "sleep", side_effect=stop), redirect_stdout(StringIO()):
+            self.assertFalse(self.agent.recover_session(SimpleNamespace(tasker=tasker)))
+
+        tasker.controller.post_stop_app.assert_not_called()
+        tasker.post_stop.assert_not_called()
+
+    def test_failed_403_shutdown_still_stops_processing_the_old_window(self):
+        tasker = Mock(stopping=False)
+        tasker.controller.connected = True
+        closure = tasker.controller.post_stop_app.return_value
+        closure.job_id = 1
+        closure.failed = True
+        with patch.object(self.agent, "monotonic", side_effect=[0, 60, 60]), redirect_stdout(StringIO()) as output:
+            self.assertFalse(self.agent.recover_session(SimpleNamespace(tasker=tasker)))
+
+        tasker.post_stop.assert_called_once_with()
+        self.assertIn("无法关闭出现 403 的游戏窗口", output.getvalue())
+
     def test_agent_requires_the_selected_task_and_valid_process_result(self):
         context = SimpleNamespace(tasker=SimpleNamespace(stopping=False, controller=SimpleNamespace(info={
             "type": "win32", "hwnd": 222,
@@ -126,6 +186,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             for task, status, code, expected in (
                 ("claim_missions", "done", 0, "done"),
                 ("claim_missions", "blocked", 0, "blocked"),
+                ("claim_missions", "session_expired", 0, "session_expired"),
                 ("other", "done", 0, ValueError),
                 ("claim_missions", "done", 1, ValueError),
             ):
@@ -145,6 +206,10 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         class BattleError(RuntimeError):
             pass
 
+        class SessionExpired(BattleError):
+            status = "session_expired"
+            frame = object()
+
         class GameDevice:
             def __init__(self):
                 window = self._find_window("ドットアビスX")
@@ -157,6 +222,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 pass
 
             def screenshot(self):
+                if self.hwnd == 555:
+                    raise SessionExpired("403")
                 return SimpleNamespace(shape=(720, 1280, 3))
 
         windows = [
@@ -164,12 +231,14 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             SimpleNamespace(hwnd=222, class_name="UnityWndClass", window_name="ドットアビスX"),
             SimpleNamespace(hwnd=333, class_name="Chrome_WidgetWin_1", window_name="ドットアビスX"),
             SimpleNamespace(hwnd=444, class_name="UnityWndClass", window_name="ドットアビス"),
+            SimpleNamespace(hwnd=555, class_name="UnityWndClass", window_name="ドットアビス"),
         ]
         home = Mock()
         fake_modules = {
             "battles.common": SimpleNamespace(
                 BattleError=BattleError,
-                BattleUI=lambda device: SimpleNamespace(device=device, home=home),
+                SessionExpired=SessionExpired,
+                BattleUI=lambda device: SimpleNamespace(device=device, home=home, capture=device.screenshot),
             ),
             "dotabyss_agent.device": SimpleNamespace(
                 GameDevice=GameDevice, DeviceError=DeviceError,
@@ -197,6 +266,15 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             self.assertEqual(handlers["claim_gifts_new"].call_args.args[0].device.hwnd, 222)
             self.assertEqual(self.job.task_status("claim_gifts_new", 333), "window")
             self.assertEqual(self.job.task_status("prepare_home", 444), "done")
+            report = Mock()
+            with patch.object(self.job, "save_failure_frame") as save:
+                self.assertEqual(
+                    self.job.task_status("claim_gifts_new", 555, report, record_failure=True), "session_expired",
+                )
+                self.assertEqual(save.call_args.args[0], "claim_gifts_new-403")
+                self.assertIs(save.call_args.kwargs["frame"], SessionExpired.frame)
+            report.assert_called_once_with("403")
+            handlers["claim_gifts_new"].assert_called_once()
             for task, handler in handlers.items():
                 if task != "claim_gifts_new":
                     with self.subTest(task=task):
@@ -527,6 +605,63 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             self.assertEqual(ui.capture(), "unobstructed")
         self.assertEqual(device.method_calls, [call.park_cursor(), call.screenshot()] * 2)
         sleep.assert_called_once_with(0.2)
+
+    def test_403_stops_navigation_before_matching_or_clicking_the_underlying_scene(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for name, x, y in (("common_session_title", 521, 31), ("common_session_body", 414, 336)):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            frame[y:y + height, x:x + width] = asset
+
+        device = Mock()
+        ui = common.BattleUI(device)
+        device.screenshot.return_value = frame
+        source = Mock()
+        destination = Mock()
+        with self.assertRaises(common.SessionExpired) as error:
+            ui.navigate(source, destination, description="领奖", submit=True)
+        self.assertIs(error.exception.frame, frame)
+        source.assert_not_called()
+        destination.assert_not_called()
+        device.click.assert_not_called()
+        self.assertFalse(ui.submitted)
+
+        another_code = frame.copy()
+        another_code[338:361, 848:867] = another_code[338:361, 827:846]
+        device.screenshot.return_value = another_code
+        self.assertIs(ui.capture(), another_code)
+        device.screenshot.return_value = frame // 3
+        self.assertIs(ui.capture(), device.screenshot.return_value)
+
+    def test_403_during_a_task_or_its_return_to_home_is_propagated_without_a_replay(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles.common import SessionExpired
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        for during_home in (False, True):
+            with self.subTest(during_home=during_home):
+                error = SessionExpired(object())
+                run = Mock(return_value="done", side_effect=None if during_home else error)
+                home = Mock(side_effect=error if during_home else None)
+                ui = SimpleNamespace(submitted=True, home=home)
+                with (
+                    patch.object(self.job, "import_module", return_value=SimpleNamespace(run=run)),
+                    self.assertRaises(SessionExpired) as raised,
+                ):
+                    self.job.run_local_task("mirror_corridor", ui, Mock(), record_failure=True)
+                self.assertIs(raised.exception, error)
+                run.assert_called_once_with(ui)
+                self.assertEqual(home.call_count, int(during_home))
 
     def test_exploration_checks_the_shared_limit_before_looking_for_green_rewards(self):
         try:
