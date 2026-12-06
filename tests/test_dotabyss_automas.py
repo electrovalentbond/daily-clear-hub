@@ -39,9 +39,12 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
         tasks = {}
         for row in interface["task"]:
-            action = pipeline[row["entry"]]["action"]["param"]
-            self.assertEqual(action["custom_action"], "DailyClearDotAbyss")
-            tasks[row["name"]] = action["custom_action_param"]["task"]
+            if row["name"] == "DotAbyssShutdown":
+                continue
+            action = pipeline[row["entry"]]["action"]
+            self.assertEqual(action["type"], "Custom")
+            self.assertEqual(action["param"]["custom_action"], "DailyClearDotAbyss")
+            tasks[row["name"]] = action["param"]["custom_action_param"]["task"]
         self.assertEqual(set(tasks.values()), self.agent.TASKS)
         self.assertEqual(len(tasks), 9)
         self.assertEqual(self.agent.TASKS, {self.agent.STARTUP_TASK, *self.job.TASK_HANDLERS})
@@ -56,6 +59,23 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             ["prepare_home", "expedition", "adventure_forces", "adventure_intercept", "mirror_corridor"],
         )
         self.assertNotIn("github", interface)
+
+    def test_shutdown_is_native_and_requires_opt_in(self):
+        interface = json.loads((PROJECT / "interface.json").read_text(encoding="utf-8"))
+        pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
+        name = "DotAbyssShutdown"
+        self.assertEqual(len(interface["task"]), 10)
+        shutdown = interface["task"][-1]
+        self.assertEqual(shutdown["name"], name)
+        self.assertEqual(shutdown["entry"], name)
+        self.assertIs(shutdown["default_check"], False)
+        for preset in interface["preset"]:
+            with self.subTest(preset=preset["name"]):
+                self.assertNotIn(name, [row["name"] for row in preset["task"]])
+        self.assertEqual(pipeline[name], {
+            "recognition": "DirectHit",
+            "action": {"type": "StopApp", "param": {"package": ""}},
+        })
 
     def test_startup_failure_stops_this_queue_without_waiting(self):
         for status in ("done", "wrong_scene", subprocess.TimeoutExpired("job.py", 150)):
