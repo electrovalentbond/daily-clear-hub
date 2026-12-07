@@ -68,11 +68,26 @@ git pull --ff-only
 
 调试时想在任务结束或失败后保留模拟器，可以为公主连结和崩坏学园 2 改选已手动打开的「保留雷电」绑定。[设置保留模式](automas-keep-emulator.md)
 
-- **崩坏 3** 导入 Maa_bbb，选择「桌面端」和匹配的资源，简中键鼠使用「键鼠操作」。到「控制配置 → PC 游戏启动方式」选择「由 MAS 启动和关闭游戏」，再选客户端的「游戏可执行文件」。任务可从作战任务领奖和邮件领取开始。[Maa_bbb 设置](maa-upstream.md#崩坏-3)
+- **崩坏 3** 导入 Maa_bbb，选择「桌面端」和匹配的资源，简中键鼠使用「键鼠操作」。到「控制配置 → PC 游戏启动方式」选择「由 MAS 启动和关闭游戏」，再选客户端的「游戏可执行文件」。任务可从作战任务领奖和邮件领取开始。[Maa_bbb 设置](maa-upstream.md#崩坏-3) · [往世乐土商店绕行修复](#崩坏-3-往世乐土商店绕行)
 - **终末地** 导入 MaaEnd，PC 官服选择 `Win32-Front` 和「官服」。在「PC 游戏启动方式」选择「由脚本自身控制游戏」。打开账号的「任务队列」，添加并启用「🚀启动游戏（PC）」，区服选择「国服 (官方启动器)」，启动器路径先用「自动判断」。它会通过官方启动器打开游戏，再运行日常奖励、清理智和基建等已选任务。前台控制期间保持桌面解锁。[启动器设置及排查](maa-upstream.md#明日方舟终末地)
 - **崩坏学园 2** 导入 MaaBH2，选「雷电模拟器」和「默认」，绑定已登录的模拟器实例并填写对应渠道包名。B 服用 `com.miHoYo.HSoDv2BiliBiliRelease`。AUTO-MAS 会启动绑定的游戏，任务队列可以从「10. 每日每周任务奖励领取」开始。[MaaBH2 设置](maabh2.md)
 - **公主连结 B 服** 导入 `pcr AUTO-MAS project:` 后面的目录，选「安卓模拟器」和「哔哩哔哩国服」，绑定已登录的模拟器实例。「游戏包名」留空即可，pcr-script 会启动 B 服客户端。在账号的任务队列应用「基础日常」预设，或逐项添加任务。取消某项勾选即可跳过。日程表的扫荡项目和资源用量沿用游戏内设置。[公主连结配置](pcr-upstream.md) · [任务与美食嘉年华领奖](pcr-upstream.md#领取任务奖励和美食嘉年华奖励) · [究极炼成领奖](pcr-upstream.md#领取究极炼成奖励) · [新剧情活动扫荡](pcr-upstream.md#活动困难关卡扫荡) · [复刻困难与 VH 扫荡](pcr-upstream.md#复刻活动日常扫荡)
 - **学园偶像大师和 Dot Abyss** 分别导入 MaaGakumasu 和 `dotabyss AUTO-MAS project:` 对应目录。DMM 客户端可用「启动 DMM 游戏」前置任务从官方快捷方式启动，或在含 UU 托管上启用「UU 加速后启动 DMM 游戏」。[DMM 快捷方式配置](new-mfw-games.md#从-auto-mas-启动-dmm-游戏) · [UU 启动配置](new-mfw-games.md#学园偶像大师和-dot-abyss)
+
+### 崩坏 3 往世乐土商店绕行
+
+打开 AUTO-MAS，等正在执行的崩坏 3 托管结束。确认已导入 Maa_bbb 并添加账号，然后在 Daily Clear Hub 仓库目录运行：
+
+```powershell
+git pull --ff-only
+& .\.venv\Scripts\python.exe -X utf8 -m scripts.register_honkai3_shop_fix
+```
+
+工具目录或本机端口有改动时，加上 `--tools-root '实际工具目录'` 或 `--automas-port 实际端口`。有多个 Maa_bbb 托管时，默认绑定现有账号。只想绑定其中一个，可加 `--script-id '托管 UUID'`。已配置其他任务前脚本的账号会在命令输出里列出，原脚本可继续使用。
+
+命令显示「已绑定并启用乐土补丁」后，在原来的往世乐土任务中保留「绕过商店不购买」，先单独跑一次崩坏 3 验证。再次进商店房时，任务日志会出现「已识别商店摊位，跳过购买并寻找出口」。AUTO-MAS 的 `debug/app.log` 会记录每次应用补丁的结果。
+
+账号的任务前脚本会在 AUTO-MAS 项目更新之后、Agent 启动前，把修复应用到当前托管副本。可以继续使用原来的 Maa_bbb 更新设置。上游修改了相关代码结构时，补丁会跳过并记录原因，AUTO-MAS 会继续使用新版本的原生流程。新增账号或移动 Hub 仓库后，请再运行一次绑定命令。[AUTO-MAS 更新时序](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/embedded_manager.py#L1775-L1808) · [账号任务前脚本](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/tools/embedded/runner_task.py#L790-L823)
 
 ### NIKKE 国际服
 
