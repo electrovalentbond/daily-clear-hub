@@ -75,7 +75,7 @@ def _active_page_x(ui, frame):
 
 
 def _switch_carousel_page(ui, target_x):
-    frame = ui.capture()
+    frame = ui.read_scene()
     for _ in range(10):
         source_x = _active_page_x(ui, frame)
         if source_x is None:
@@ -132,10 +132,10 @@ def _dated_banner(ui, frame, region, target_x):
 
 
 def _open_corridor(ui):
-    if _corridor_visible(ui, ui.capture()):
+    if _corridor_visible(ui, ui.read_scene()):
         return True
     ui.adventures()
-    frame = ui.capture()
+    frame = ui.read_scene()
     # 当前镜影回廊横幅可直接定位。若换了新横幅，则用活动页左上角的标题确认。
     def mirror_banner(frame):
         return ui.find("event_banner_mirror", frame, region=CAROUSEL)
@@ -143,7 +143,7 @@ def _open_corridor(ui):
     if mirror_banner(frame):
         if _inspect_banner(ui, mirror_banner):
             return True
-        frame = ui.capture()
+        frame = ui.read_scene()
 
     active = ui.find("event_page_active", frame, region=CAROUSEL_DOTS)
     idle = _positions(ui, "event_page_idle", frame, CAROUSEL_DOTS, axis=0)
@@ -152,7 +152,7 @@ def _open_corridor(ui):
         dots.insert(0, active[0] + active[2] // 2)
     for target_x in dots or [None]:
         for date_region in BANNER_DATES:
-            frame = _switch_carousel_page(ui, target_x) if target_x is not None else ui.capture()
+            frame = _switch_carousel_page(ui, target_x) if target_x is not None else ui.read_scene()
             def find_banner(frame):
                 return _dated_banner(ui, frame, date_region, target_x)
 
@@ -422,7 +422,7 @@ def _mission_proof(ui, frame):
 
 
 def claim_activity_missions(ui):
-    if not _stage_tab(ui, ui.capture()):
+    if not _stage_tab(ui, ui.read_scene()):
         raise BattleError("镜影回廊关卡页未显示，无法核对活动任务入口", status="wrong_scene")
     ui.navigate(lambda frame: _mission_entry(ui, frame), lambda frame: _mission_panel(ui, frame),
                 description="镜影回廊活动任务列表", offsets=((0, -28), (0, 0)))

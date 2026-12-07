@@ -238,7 +238,9 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             "battles.common": SimpleNamespace(
                 BattleError=BattleError,
                 SessionExpired=SessionExpired,
-                BattleUI=lambda device: SimpleNamespace(device=device, home=home, capture=device.screenshot),
+                BattleUI=lambda device, *, battle_task: SimpleNamespace(
+                    device=device, home=home, capture=device.screenshot, battle_task=battle_task,
+                ),
             ),
             "dotabyss_agent.device": SimpleNamespace(
                 GameDevice=GameDevice, DeviceError=DeviceError,
@@ -264,6 +266,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             })
             handlers["claim_gifts_new"].assert_called_once()
             self.assertEqual(handlers["claim_gifts_new"].call_args.args[0].device.hwnd, 222)
+            self.assertFalse(handlers["claim_gifts_new"].call_args.args[0].battle_task)
             self.assertEqual(self.job.task_status("claim_gifts_new", 333), "window")
             self.assertEqual(self.job.task_status("prepare_home", 444), "done")
             report = Mock()
@@ -281,6 +284,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                         self.assertEqual(self.job.task_status(task, 444), "done")
                         handler.assert_called_once()
                         self.assertEqual(handler.call_args.args[0].device.hwnd, 444)
+                        self.assertEqual(handler.call_args.args[0].battle_task, task in self.agent.BATTLE_TASKS)
         self.assertEqual(home.call_count, len(handlers) + 1)
 
     def test_startup_dismisses_each_login_reward_before_the_calendar_skip(self):

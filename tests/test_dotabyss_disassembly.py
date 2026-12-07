@@ -14,11 +14,13 @@ class TestDotAbyssDisassembly(unittest.TestCase):
             import numpy as np
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
-                from battles import common
+                from battles import common, event, exploration
         except ImportError as exc:
             self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
         self.np = np
         self.common = common
+        self.event = event
+        self.exploration = exploration
         self.elapsed = 0
         self.clock = patch.multiple(common, monotonic=lambda: self.elapsed, sleep=self.advance)
         self.clock.start()
@@ -44,6 +46,78 @@ class TestDotAbyssDisassembly(unittest.TestCase):
         if configured:
             marks.append(("idle_dismantle_settings", 379, 138))
         return self.frame(*marks)
+
+    def replay(self, *scenes, battle_task=True):
+        pending = list(scenes)
+
+        def click(x, y):
+            self.assertEqual((x, y), pending[0][1])
+            pending.pop(0)
+
+        self.addCleanup(lambda: self.assertEqual(len(pending), 1))
+        return self.common.BattleUI(
+            SimpleNamespace(screenshot=lambda: pending[0][0], click=click), battle_task=battle_task,
+        )
+
+    def test_battle_uses_disassembly_during_entry_and_settlement_without_a_receipt(self):
+        source = self.frame()
+        confirmation = self.confirmation()
+        clear = self.frame(("common_clear", 10, 10), ("common_next", 1125, 625))
+        home = self.frame(("common_home_active", 101, 640))
+        ui = self.replay((source, (52, 52)), (confirmation, (743, 650)), (clear, (1192, 658)),
+                         (confirmation, (743, 650)), (home, None))
+        ui.battle(start=lambda frame: (50, 50, 4, 4) if frame is source else None)
+
+    def test_disassembly_during_defeat_settlement_preserves_the_defeat(self):
+        failed = self.frame(("common_failed", 10, 10), ("common_next", 1125, 625))
+        home = self.frame(("common_home_active", 101, 640))
+        ui = self.replay((failed, (1192, 658)), (self.confirmation(configured=False), (536, 650)), (home, None))
+        with self.assertRaises(self.common.BattleError) as error:
+            ui.battle()
+        self.assertEqual(error.exception.status, "defeat")
+
+    def test_battle_home_uses_configured_disassembly_from_the_first_frame(self):
+        home = self.frame(("common_home_active", 101, 640))
+        for battle_task, button in ((True, (743, 650)), (False, (536, 650))):
+            with self.subTest(battle_task=battle_task):
+                ui = self.replay((self.confirmation(), button), (home, None), battle_task=battle_task)
+                ui.home()
+
+    def test_event_preflight_reads_the_page_after_disassembly(self):
+        corridor = self.frame(("event_header", 108, 24))
+        ui = self.replay((self.confirmation(), (743, 650)), (corridor, None))
+        self.assertTrue(self.event._open_corridor(ui))
+
+    def test_exploration_handles_disassembly_before_or_after_a_swipe(self):
+        source = self.frame(("exploration_list", 107, 23), ("exploration_reward_label", 482, 99))
+        moved = source.copy()
+        source[650:655, 100:540] = 180
+        moved[650:655, 300:740] = 180
+        confirmation = self.confirmation()
+        for after_swipe in (False, True):
+            with self.subTest(after_swipe=after_swipe):
+                current = source if after_swipe else confirmation
+                swiped = False
+
+                def click(x, y):
+                    nonlocal current
+                    self.assertIs(current, confirmation)
+                    self.assertEqual((x, y), (743, 650))
+                    current = moved if swiped else source
+
+                def swipe(*_args):
+                    nonlocal current, swiped
+                    self.assertIs(current, source)
+                    self.assertFalse(swiped)
+                    swiped = True
+                    current = confirmation if after_swipe else moved
+
+                device = SimpleNamespace(screenshot=lambda: current, click=click, swipe=swipe)
+                clock = SimpleNamespace(monotonic=lambda: self.elapsed, sleep=self.advance)
+                with patch.object(self.exploration, "time", clock):
+                    result = self.exploration._scroll(self.common.BattleUI(device), 1, (100, 539))
+                self.assertIs(result, moved)
+                self.assertTrue(swiped)
 
     def test_configured_modal_resumes_navigation_without_repeating_a_quest_submit(self):
         source = self.frame()

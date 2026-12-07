@@ -99,8 +99,9 @@ class ClickRetry:
 
 
 class BattleUI:
-    def __init__(self, device):
+    def __init__(self, device, *, battle_task=False):
         self.device = device
+        self.battle_task = battle_task
         self.submitted = False
         self.report = lambda _message: None
         self._next_input_at = 0
@@ -161,13 +162,24 @@ class BattleUI:
         deadline = monotonic() + timeout
         while monotonic() < deadline:
             frame = self.capture()
-            if not self.close_overlays(frame):
+            if self.close_overlays(frame):
+                deadline = self._disassembly_deadline(deadline)
+            else:
                 for name in names:
                     box = self.find(name, frame, region=region, threshold=threshold)
                     if box:
                         return name, box
             sleep(0.25)
         raise BattleError(f"等待游戏界面超时（{' / '.join(names)}）")
+
+    def read_scene(self):
+        """Read the game scene after any recognized foreground popup is handled."""
+        deadline = monotonic() + DISASSEMBLY_REWARD_WINDOW + 3
+        while monotonic() < deadline:
+            frame = self.capture()
+            if not self.close_overlays(frame):
+                return frame
+        raise BattleError("处理弹窗后未能确认游戏画面", status="wrong_scene")
 
     def _click(self, x, y, *, submit):
         if monotonic() < self._next_input_at:
@@ -188,6 +200,7 @@ class BattleUI:
             frame = self.capture()
             now = monotonic()
             if self.close_overlays(frame):
+                deadline = self._disassembly_deadline(deadline)
                 click.step(None)
                 arrival_since = None
             elif arrived(frame):
@@ -195,6 +208,8 @@ class BattleUI:
                 if arrival_since is None:
                     arrival_since = now
                 elif now - arrival_since >= SCENE_STABLE_SECONDS:
+                    if click.clicks:
+                        self._disassembly_progress()
                     return frame
             else:
                 arrival_since = None
@@ -263,6 +278,15 @@ class BattleUI:
             return self.disassembly_result(frame)
         return None
 
+    def _disassembly_deadline(self, deadline):
+        if self._disassembly_click.clicks:
+            return max(deadline, self._disassembly_submitted_at + DISASSEMBLY_REWARD_WINDOW + 2)
+        return deadline
+
+    def _disassembly_progress(self):
+        # A verified new phase can stand in for a separate disassembly receipt.
+        self._disassembly_submitted_at = None
+
     def _close_disassembly(self, frame):
         if self.disassembly_visible(frame):
             self._disassembly_clear_since = None
@@ -296,7 +320,7 @@ class BattleUI:
                 return True
             self._disassembly_click = ClickRetry(self, submit=True)
             if self._disassembly_receipt_dismissed:
-                self._disassembly_submitted_at = None
+                self._disassembly_progress()
                 self._disassembly_receipt_dismissed = False
         self._disassembly_click.step(None)
         return False
@@ -387,6 +411,12 @@ class BattleUI:
         while monotonic() < deadline:
             frame = self.capture()
             now = monotonic()
+            if self.battle_task and self._close_disassembly(frame):
+                deadline = self._disassembly_deadline(deadline)
+                home_seen_at = None
+                click.step(None)
+                sleep(0.25)
+                continue
             prompt = self._startup_prompt(frame)
             if prompt:
                 if last_prompt is None:
@@ -411,7 +441,7 @@ class BattleUI:
         def arrived(frame):
             return self.find_bright("common_adventures", frame, region=ADVENTURES_TITLE)
 
-        if arrived(self.capture()):
+        if arrived(self.read_scene()):
             return
         self.home()
 
@@ -443,17 +473,32 @@ class BattleUI:
 
         while monotonic() < deadline:
             frame = self.capture()
+            try:
+                covered = self.close_overlays(frame)
+            except SessionExpired:
+                raise
+            except (OSError, RuntimeError) as exc:
+                if defeated:
+                    raise BattleError(f"战斗失败，{exc}", status="defeat") from exc
+                raise
+            if covered:
+                deadline = self._disassembly_deadline(deadline)
+                entry_deadline = self._disassembly_deadline(entry_deadline)
+                settlement.step(None)
+                for control in controls.values():
+                    control.step(None)
+                returned_since = None
+                continue
             box = None
             failed = self.find("common_failed", frame, region=RESULT_TITLE, threshold=0.86)
             if failed and not defeated:
                 deadline = min(deadline, monotonic() + 12)
                 defeated = True
-            if self.close_overlays(frame):
-                settlement.step(None)
-                returned_since = None
-                continue
+                self._disassembly_progress()
             if self.find_bright("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85):
                 box = REWARD_TAP
+                if not (cleared or defeated):
+                    self._disassembly_progress()
                 cleared = not defeated
             elif failed:
                 box = self.find_bright("common_next", frame, region=RESULT_NEXT)
@@ -461,17 +506,22 @@ class BattleUI:
                 raise BattleError("战斗失败，已结束本项日常", status="defeat")
             elif self.find("common_clear", frame, region=RESULT_TITLE, threshold=0.86):
                 box = self.find_bright("common_next", frame, region=RESULT_NEXT)
+                if not cleared:
+                    self._disassembly_progress()
                 cleared = True
             elif cleared and (self._navigation_visible(frame) or (return_to and self.find(return_to, frame))):
                 now = monotonic()
                 if returned_since is None:
                     returned_since = now
                 elif now - returned_since >= SCENE_STABLE_SECONDS:
+                    self._disassembly_progress()
                     return
                 settlement.step(None)
                 sleep(0.25)
                 continue
             elif self.find("common_pause", frame, region=PAUSE_BUTTON):
+                if not controls_seen:
+                    self._disassembly_progress()
                 controls_seen = True
                 # The white AUTO button and white single arrow are the two off states.
                 for name, x in (("auto", 898), ("speed", 1034)):

@@ -238,7 +238,7 @@ def _check_disabled(ui, controls, description):
     # The client briefly disables the control while it loads more rewards.
     for _ in range(5):
         sleep(.25)
-        frame = ui.capture()
+        frame = ui.read_scene()
         panel = controls(ui, frame)
         if panel is None:
             raise BattleError(f"等待{description}列表稳定时画面已变化")

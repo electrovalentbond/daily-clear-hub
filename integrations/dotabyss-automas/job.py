@@ -10,15 +10,18 @@ from pathlib import Path
 from tempfile import gettempdir
 
 
+BATTLE_HANDLERS = {
+    "adventure_forces": ("faction", "run"),
+    "adventure_intercept": ("interception", "run"),
+    "expedition": ("exploration", "run"),
+    "mirror_corridor": ("event", "run"),
+}
 TASK_HANDLERS = {
     "claim_gifts_new": ("claims", "claim_gifts"),
     "claim_missions": ("claims", "claim_missions"),
     "claim_idle_reward": ("idle", "run"),
     "daily_pack": ("free_pack", "run"),
-    "adventure_forces": ("faction", "run"),
-    "adventure_intercept": ("interception", "run"),
-    "expedition": ("exploration", "run"),
-    "mirror_corridor": ("event", "run"),
+    **BATTLE_HANDLERS,
 }
 
 
@@ -109,7 +112,7 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
         if not device.ctrl.set_screenshot_use_raw_size(True):
             return "window"
         device.bring_to_front()
-        ui = BattleUI(device)
+        ui = BattleUI(device, battle_task=task in BATTLE_HANDLERS)
         ui.report = report
         if ui.capture().shape[:2] != (720, 1280):
             return "resolution"

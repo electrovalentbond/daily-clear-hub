@@ -65,7 +65,7 @@ def _list_ready(ui, frame):
 
 
 def _open_list(ui):
-    frame = ui.capture()
+    frame = ui.read_scene()
     if ui.find_bright(LIST, frame, region=HEADER):
         return ui.navigate(lambda _frame: None, lambda current: _list_ready(ui, current),
                            description="探索任务列表中的奖励")
@@ -165,13 +165,18 @@ def _scroll(ui, direction, previous):
     # Short, slow swipes keep part of the previous set of cards in view.
     start, end = (910, 450) if direction > 0 else (450, 910)
     for _ in range(2):
+        source = ui.read_scene()
+        if not _list_ready(ui, source) or _scroll_thumb(source) != previous:
+            break
         ui.swipe(start, 300, end, 300, duration=1050)
         observed = None
         unchanged = True
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
             time.sleep(.25)
-            frame = ui.capture()
+            reading_started = time.monotonic()
+            frame = ui.read_scene()
+            deadline += time.monotonic() - reading_started
             thumb = _scroll_thumb(frame) if _list_ready(ui, frame) else None
             if thumb is None:
                 unchanged = False
@@ -281,9 +286,11 @@ def _wait_detail_action(ui):
     previous = None
     seen_at = None
     while time.monotonic() < deadline:
-        frame = ui.capture()
-        action = None if ui.close_overlays(frame) else _detail_action(ui, frame)[0]
+        reading_started = time.monotonic()
+        frame = ui.read_scene()
         now = time.monotonic()
+        deadline += now - reading_started
+        action = _detail_action(ui, frame)[0]
         if action != previous:
             previous = action
             seen_at = now
@@ -333,7 +340,7 @@ def _start_quest(ui, start):
         enter = detail_button
 
     ui.battle(start=enter, return_to=DETAIL)
-    frame = ui.capture()
+    frame = ui.read_scene()
     if ui.find_bright(DETAIL, frame, region=DETAIL_HEADER):
         def close_detail(current):
             if ui.find_bright(DETAIL, current, region=DETAIL_HEADER):
