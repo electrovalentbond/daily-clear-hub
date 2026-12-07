@@ -15,7 +15,7 @@ BANNER_DATES = ((598, 554, 80, 25), (905, 554, 80, 25))
 CAROUSEL_NEXT = (1180, 480, 65, 65)
 CAROUSEL_PREVIOUS = (530, 480, 65, 65)
 EVENT_TAB = (871, 76, 182, 43)
-STAMINA = (413, 21, 137, 24)
+STAMINA = (435, 21, 115, 24)
 STAGE_COSTS = (1124, 121, 102, 555)
 DETAIL_TITLE = (550, 26, 184, 47)
 DETAIL_COST = (822, 559, 65, 50)
@@ -177,6 +177,18 @@ def _open_stages(ui):
                        offsets=((0, 0), (-38, 0), (38, 0)))
 
 
+def _stamina_amount(frame, region, *, fraction=False, cutoff=None):
+    value = read_number(frame, region, fraction=fraction, cutoff=cutoff)
+    if value is not None:
+        return value
+    x, y, width, height = region
+    _, green, red = cv2.split(frame[y:y + height, x:x + width])
+    # Reaching the stamina cap changes the current value from white to yellow.
+    yellow_or_white = cv2.cvtColor(np.minimum(green, red), cv2.COLOR_GRAY2BGR)
+    return read_number(yellow_or_white, (0, 0, width, height), fraction=fraction,
+                       cutoff=.70 if cutoff is None else cutoff)
+
+
 def _pick_stamina_stage(ui, frame, stamina):
     candidates = []
     for x, y, w, h in _positions(ui, "event_row_stamina", frame, STAGE_COSTS, axis=1):
@@ -211,14 +223,14 @@ def _settle_event(ui, previous_stamina):
     def spent(frame):
         if not _stage_tab(ui, frame):
             return False
-        stamina = read_number(frame, STAMINA, fraction=True)
+        stamina = _stamina_amount(frame, STAMINA, fraction=True)
         return stamina is not None and stamina < previous_stamina
 
     return ui.navigate(close_result, spent, description="镜影回廊结果和扣除后的体力", timeout=25)
 
 
 def _balances(frame, regions, *, cutoff=0.70):
-    before, after = (read_number(frame, region, cutoff=cutoff) for region in regions)
+    before, after = (_stamina_amount(frame, region, cutoff=cutoff) for region in regions)
     if before is not None and after is not None and before > after:
         return before, after
     return None
@@ -327,7 +339,7 @@ def _run_stage(ui, stage):
     def open_detail(frame):
         if not _stage_tab(ui, frame):
             return None
-        stamina = read_number(frame, STAMINA, fraction=True)
+        stamina = _stamina_amount(frame, STAMINA, fraction=True)
         candidate = _pick_stamina_stage(ui, frame, stamina) if stamina is not None else None
         if candidate and candidate[0] == cleared and candidate[3] == cost:
             if abs(candidate[1] - x) <= 4 and abs(candidate[2] - y) <= 4:
@@ -438,7 +450,7 @@ def run(ui):  # 只在镜影回廊活动内消耗现有体力并领取任务奖�
         return "skipped"  # 把跳过状态交还给日常调度。
     frame = _open_stages(ui)  # 等待已核对标题的消耗体力关卡页签。
     for _ in range(30):  # 限制界面意外时的循环次数。
-        stamina = read_number(frame, STAMINA, fraction=True)  # 读取体力栏的当前数值。
+        stamina = _stamina_amount(frame, STAMINA, fraction=True)  # 读取体力栏的当前数值。
         if stamina is None:  # 识别失败时退出当前任务。
             raise BattleError("无法读取镜影回廊当前体力")  # 交由日常调度报告错误。
         stage = _pick_stamina_stage(ui, frame, stamina)  # 优先选择可用体力足够的已通关关卡。

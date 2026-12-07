@@ -663,6 +663,22 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 run.assert_called_once_with(ui)
                 self.assertEqual(home.call_count, int(during_home))
 
+    def test_exploration_reads_the_limit_beside_a_bright_slash_edge(self):
+        try:
+            import cv2
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import exploration
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        image = ROOT / "tests" / "images" / "dotabyss_exploration_attempts.png"
+        frame = cv2.imread(str(image))
+        self.assertIsNotNone(frame)
+        label = (0, 0, 63, 18)
+        self.assertEqual(exploration._read_attempts(frame, label), (2, 3))
+        self.assertIsNone(exploration._read_attempts(frame[:, :-1], label))
+
     def test_exploration_checks_the_shared_limit_before_looking_for_green_rewards(self):
         try:
             import cv2
@@ -851,6 +867,43 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertEqual(idle._chest(ui, frame), ("filled", idle.OPEN_CHEST_BUTTON))
         frame[644:687, 1150:1201] = 0
         self.assertEqual(idle._chest(ui, frame), (None, None))
+
+    def test_idle_chest_can_settle_directly_to_home_after_auto_dismantling(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, idle
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        def place(frame, name, x, y):
+            template = common.template(name)
+            height, width = template.shape[:2]
+            frame[y:y + height, x:x + width] = template
+
+        home = np.zeros((720, 1280, 3), dtype=np.uint8)
+        place(home, "common_home_active", 101, 640)
+        place(home, "idle_chest_closed", 1110, 620)
+        dismantle = home // 3
+        place(dismantle, "common_disassembly", 558, 31)
+        place(dismantle, "idle_dismantle_settings", 379, 138)
+        place(dismantle, "idle_dismantle_confirm", 650, 623)
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        device = Mock()
+        device.screenshot.side_effect = lambda: dismantle if device.click.call_count and elapsed < 10 else home
+        with (
+            patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance),
+            patch.object(idle, "monotonic", lambda: elapsed), patch.object(idle, "sleep", advance),
+        ):
+            self.assertEqual(idle.run(common.BattleUI(device)), "done")
+
+        self.assertEqual(device.click.call_args_list, [call(1148, 644), call(743, 650)])
 
     def test_short_mission_receipt_is_dismissible_during_claim_and_recovery(self):
         try:

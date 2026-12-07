@@ -11,7 +11,6 @@ OPEN_CHEST_BODY = (1150, 644, 51, 43)
 OPEN_CHEST_BUTTON = (1110, 621, 74, 48)
 REWARD_TITLE = (495, 35, 290, 91)
 REWARD_SUMMARY = (61, 536, 182, 65)
-DISMANTLE_TITLE = (520, 15, 245, 65)
 DISMANTLE_CLOSE = (830, 10, 425, 296)
 
 
@@ -25,21 +24,6 @@ def _chest(ui, frame):
         return "filled", OPEN_CHEST_BUTTON
     closed = ui.find("idle_chest_closed", frame, region=CHEST)
     return ("closed", closed) if closed else (None, None)
-
-
-def _dismantle_confirm(ui, frame):
-    # 仅确认按游戏现有自动分解设置列出的装备，不修改分解设置。
-    if ui.find("idle_dismantle_settings", frame, region=(300, 121, 630, 63)):
-        return ui.find("idle_dismantle_confirm", frame, region=(630, 604, 233, 97))
-    return None
-
-
-def _dismantle_result(ui, frame):
-    header = ui.find("idle_dismantle_header_text", frame, region=(534, 14, 218, 256))
-    if header is None:
-        return None
-    _, y, _, height = header
-    return ui.find("idle_dialog_close", frame, region=(830, max(0, y - 10), 425, height + 20))
 
 
 def _idle_receipt(ui, frame, *, acknowledged):
@@ -61,16 +45,17 @@ def _collect_reward(ui, initial=None, source_box=None):
         frame = ui.capture()
         now = monotonic()
         chest_target = dismantle_target = dismiss_target = None
-        if ui.find("common_disassembly", frame, region=DISMANTLE_TITLE):
+        if ui.disassembly_visible(frame):
             home_since = None
-            dismantle_target = _dismantle_confirm(ui, frame)
-            if dismantle_target is None:
-                raise BattleError("无法核对挂机领奖的自动分解确认", status="blocked")
-        elif ui.close_overlays(frame):
-            home_since = None
-        elif dismantle.clicks and (close := _dismantle_result(ui, frame)):
+            if not dismantle.clicks:
+                dismantle_target = ui.disassembly_confirm(frame)
+                if dismantle_target is None:
+                    raise BattleError("无法核对挂机领奖的自动分解确认", status="blocked")
+        elif dismantle.clicks and (close := ui.disassembly_result(frame)):
             home_since = None
             dismiss_target = close
+        elif ui.close_overlays(frame):
+            home_since = None
         elif _idle_receipt(ui, frame, acknowledged=claimed):
             home_since = None
             if ui.find("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85):
@@ -79,7 +64,11 @@ def _collect_reward(ui, initial=None, source_box=None):
             chest, box = _chest(ui, frame)
             home_since = now if home_since is None else home_since
             if chest and now - home_since >= 1:
-                if claimed or (open_chest.clicks and initial == "filled" and chest == "closed"):
+                # The game can settle directly to a closed chest after auto-dismantling,
+                # including when the chest was displayed closed before the first click.
+                chest_settled = (chest == "closed" and open_chest.clicks
+                                 and (initial == "filled" or dismantle.clicks))
+                if claimed or chest_settled:
                     return "done"
                 if initial == chest == "closed" and now - started >= 8 and not dismantle.clicks:
                     return "skipped"

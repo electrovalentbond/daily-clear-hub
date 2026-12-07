@@ -33,6 +33,13 @@ QUEST_DETAIL_TITLE = (520, 12, 250, 62)
 QUEST_DETAIL_CLOSE = (1176, 13, 75, 65)
 SESSION_TITLE = (489, 14, 302, 66)
 SESSION_BODY = (380, 314, 527, 78)
+DISASSEMBLY_TITLE = (520, 15, 245, 65)
+DISASSEMBLY_SETTINGS = (300, 121, 630, 63)
+DISASSEMBLY_CONFIRM = (630, 604, 233, 97)
+DISASSEMBLY_CANCEL = (400, 610, 280, 90)
+DISASSEMBLY_REWARD_TITLE = (534, 14, 218, 256)
+DISASSEMBLY_CONFIRM_TIMEOUT = 12
+DISASSEMBLY_REWARD_WINDOW = 18
 SCENE_STABLE_SECONDS = 0.70
 CLICK_INTERVAL_SECONDS = 0.85
 CLICK_RETRY_SECONDS = 2.0
@@ -98,6 +105,10 @@ class BattleUI:
         self.report = lambda _message: None
         self._next_input_at = 0
         self._overlay_click = ClickRetry(self)
+        self._disassembly_click = ClickRetry(self, submit=True)
+        self._disassembly_clear_since = None
+        self._disassembly_submitted_at = None
+        self._disassembly_receipt_dismissed = False
 
     def capture(self):
         park_cursor = getattr(self.device, "park_cursor", None)
@@ -213,13 +224,87 @@ class BattleUI:
         return (self.find_bright("common_login_close", frame, region=(535, 620, 210, 91))
                 or self.find("common_offer_close", frame, region=(1170, 0, 110, 100)))
 
+    def disassembly_visible(self, frame):
+        return self.find_bright("common_disassembly", frame, region=DISASSEMBLY_TITLE)
+
+    def disassembly_confirm(self, frame):
+        if not (self.disassembly_visible(frame)
+                and self.find("idle_dismantle_settings", frame, region=DISASSEMBLY_SETTINGS)):
+            return None
+        button = self.find("idle_dismantle_confirm", frame, region=DISASSEMBLY_CONFIRM)
+        if button:
+            x, y, width, height = button
+            blue, green, red = np.median(frame[y:y + height, x:x + width], axis=(0, 1))
+            if blue < 88 and green >= 153 and red >= 225:
+                return button
+        return None
+
+    def disassembly_result(self, frame):
+        if self.disassembly_visible(frame):
+            return None
+        header = self.find_bright("idle_dismantle_header_text", frame, region=DISASSEMBLY_REWARD_TITLE)
+        if not header:
+            return None
+        _, y, _, height = header
+        close = self.find("idle_dialog_close", frame, region=(830, max(0, y - 10), 425, height + 20))
+        if close:
+            x, y, width, height = close
+            blue, green, red = cv2.split(frame[y:y + height, x:x + width])
+            if np.mean((blue >= 180) & (green >= 180) & (red < 115)) >= .20:
+                return close
+        return None
+
     def _disassembly_cancel(self, frame):
-        return self.find_bright("common_disassembly_cancel", frame, region=(400, 610, 280, 90))
+        return self.find_bright("common_disassembly_cancel", frame, region=DISASSEMBLY_CANCEL)
+
+    def _recent_disassembly_result(self, frame):
+        started = self._disassembly_submitted_at
+        if started is not None and monotonic() - started < DISASSEMBLY_REWARD_WINDOW:
+            return self.disassembly_result(frame)
+        return None
+
+    def _close_disassembly(self, frame):
+        if self.disassembly_visible(frame):
+            self._disassembly_clear_since = None
+            if self._disassembly_submitted_at is not None:
+                if monotonic() - self._disassembly_submitted_at >= DISASSEMBLY_CONFIRM_TIMEOUT:
+                    raise BattleError("已确认装备自动分解，未能核实结算", status="blocked")
+                return True
+            confirm = self.disassembly_confirm(frame)
+            if confirm:
+                self._overlay_click.step(None)
+                if self._disassembly_click.step(confirm):
+                    self._disassembly_submitted_at = monotonic()
+                    self.report("已按游戏现有自动分解设置确认装备分解")
+                return True
+            self._disassembly_click.step(None)
+            cancel = self._disassembly_cancel(frame)
+            if not cancel or self._overlay_click.step(cancel):
+                raise BattleError("无法核对按现有设置自动分解装备的确认，请检查游戏画面", status="blocked")
+            return True
+        if close := self._recent_disassembly_result(frame):
+            self._disassembly_clear_since = None
+            if self._overlay_click.step(close):
+                self._disassembly_receipt_dismissed = True
+            return True
+        if self._disassembly_click.clicks:
+            self._overlay_click.step(None)
+            now = monotonic()
+            if self._disassembly_clear_since is None:
+                self._disassembly_clear_since = now
+            if now - self._disassembly_clear_since < SCENE_STABLE_SECONDS:
+                return True
+            self._disassembly_click = ClickRetry(self, submit=True)
+            if self._disassembly_receipt_dismissed:
+                self._disassembly_submitted_at = None
+                self._disassembly_receipt_dismissed = False
+        self._disassembly_click.step(None)
+        return False
 
     def close_overlays(self, frame):
-        if self.find_bright("common_disassembly", frame, region=(520, 15, 245, 65)):
-            # Recovery owns this confirmation and can retry its verified Cancel.
-            raise BattleError("已遇到装备自动分解确认，请处理装备后再执行", status="blocked")
+        if self._close_disassembly(frame):
+            sleep(0.25)
+            return True
         close = self._overlay_button(frame)
         self._overlay_click.step(close)
         if close:
@@ -258,8 +343,10 @@ class BattleUI:
                     and not self.find_bright("common_back", frame, region=BACK_BUTTON))
 
     def _recovery_button(self, frame):
-        if self.find_bright("common_disassembly", frame, region=(520, 15, 245, 65)):
+        if self.disassembly_visible(frame):
             return self._disassembly_cancel(frame)
+        if close := self._recent_disassembly_result(frame):
+            return close
         if close := self._overlay_button(frame):
             return close
         if self.find_bright("common_claim_next", frame, region=CLAIM_NEXT, threshold=.85):

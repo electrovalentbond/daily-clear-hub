@@ -85,7 +85,13 @@ def _read_attempts(frame, label):
     x, y, width, height = label
     right = x + width
     # Match the label first, then read the two digits without the slash or brackets.
-    maximum = read_number(frame, (right + 25, y + 1, 12, height - 1), min_height=8, max_difference=.32)
+    limit_region = (right + 25, y + 1, 12, height - 1)
+    if limit_region[0] + limit_region[2] > frame.shape[1]:
+        return None
+    maximum = read_number(frame, limit_region, min_height=8, max_difference=.32)
+    if maximum is None:
+        # A pale edge of the preceding slash can spill one pixel into this digit's crop.
+        maximum = read_number(frame, limit_region, cutoff=.82, min_height=8)
     remaining = read_number(frame, (right + 8, y + 1, 12, height - 1), min_height=8, max_difference=.26)
     if maximum == EVENT_DAILY_ATTEMPTS:
         return remaining, maximum  # The activity limit alone is sufficient to skip.
