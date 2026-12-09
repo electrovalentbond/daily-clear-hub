@@ -8,6 +8,7 @@ import sys
 from importlib import import_module
 from pathlib import Path
 from tempfile import gettempdir
+from time import monotonic, sleep
 
 
 BATTLE_HANDLERS = {
@@ -82,23 +83,52 @@ def recover_home(ui, report):
     return True
 
 
+def _capture_after_resize(ui, target):
+    from battles.common import BattleError
+
+    # FramePool can briefly return the previous client size after a native resize.
+    deadline = monotonic() + 2
+    while True:
+        try:
+            frame = ui.capture(raw=True)
+        except BattleError as exc:
+            if exc.status != "resolution" or monotonic() >= deadline:
+                raise
+        else:
+            height, width = frame.shape[:2]
+            if (width, height) == target or monotonic() >= deadline:
+                return width, height
+        sleep(.10)
+
+
 def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_failure=False) -> str:
     # Isolated Python does not put the adapter's directory on sys.path.
     sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path.cwd())]
     try:
-        from battles.common import BattleError, BattleUI, SessionExpired
+        from battles.common import SCENE_HEIGHT, SCENE_WIDTH, BattleError, BattleUI, SessionExpired
+        from battles.win32_window import WindowResizeError, resize_client_area
         from dotabyss_agent.device import DeviceError, GameDevice, Toolkit
     except (ImportError, OSError):
         return "setup"
 
+    target_size = SCENE_WIDTH, SCENE_HEIGHT
+    original_size = None
+
     class BoundGameDevice(GameDevice):
         @staticmethod
         def _find_window(title):
-            # Reuse upstream Win32 capture/input while keeping AUTO-MAS's exact selection.
-            return next((window for window in Toolkit.find_desktop_windows()
-                         if getattr(window.hwnd, "value", window.hwnd) == hwnd
-                         and window.window_name in {title, "ドットアビス", "ドットアビスX"}
-                         and window.class_name == "UnityWndClass"), None)
+            nonlocal original_size
+            window = next((item for item in Toolkit.find_desktop_windows()
+                           if getattr(item.hwnd, "value", item.hwnd) == hwnd
+                           and item.window_name in {title, "ドットアビス", "ドットアビスX"}
+                           and item.class_name == "UnityWndClass"), None)
+            if window is not None:
+                try:
+                    # Size this exact window before GameDevice connects its Win32 capture.
+                    original_size = resize_client_area(hwnd, *target_size)
+                except (WindowResizeError, OSError) as exc:
+                    report(f"未能自动调整游戏窗口（{exc}）")
+            return window
 
         def park_cursor(self):
             from battles.win32_cursor import park_cursor
@@ -114,7 +144,14 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
         device.bring_to_front()
         ui = BattleUI(device, battle_task=task in BATTLE_HANDLERS)
         ui.report = report
-        ui.capture()  # Validate the viewport before dispatching any task.
+        if original_size == target_size:
+            ui.capture()
+        else:
+            width, height = _capture_after_resize(ui, target_size)
+            if (width, height) != target_size:
+                report(f"当前截图为 {width}×{height}，按兼容尺寸继续")
+            elif original_size is not None:
+                report(f"已将游戏客户区从 {original_size[0]}×{original_size[1]} 调整至 {width}×{height}")
         if task == "prepare_home":
             ui.home()
             return "done"

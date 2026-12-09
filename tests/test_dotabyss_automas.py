@@ -210,6 +210,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             status = "session_expired"
             frame = object()
 
+        resize_frames = iter(((720, 1275, 3), (720, 1280, 3)))
+
         class GameDevice:
             def __init__(self):
                 window = self._find_window("ドットアビスX")
@@ -224,7 +226,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             def screenshot(self):
                 if self.hwnd == 555:
                     raise SessionExpired("403")
-                return SimpleNamespace(shape=(720, 1280, 3))
+                shape = next(resize_frames) if self.hwnd == 666 else (720, 1280, 3)
+                return SimpleNamespace(shape=shape)
 
         windows = [
             SimpleNamespace(hwnd=111, class_name="UnityWndClass", window_name="ドットアビスX"),
@@ -232,16 +235,21 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             SimpleNamespace(hwnd=333, class_name="Chrome_WidgetWin_1", window_name="ドットアビスX"),
             SimpleNamespace(hwnd=444, class_name="UnityWndClass", window_name="ドットアビス"),
             SimpleNamespace(hwnd=555, class_name="UnityWndClass", window_name="ドットアビス"),
+            SimpleNamespace(hwnd=666, class_name="UnityWndClass", window_name="ドットアビス"),
         ]
         home = Mock()
+        resize = Mock(side_effect=lambda hwnd, *_: (1275, 720) if hwnd == 666 else (1280, 720))
         fake_modules = {
             "battles.common": SimpleNamespace(
+                SCENE_WIDTH=1280,
+                SCENE_HEIGHT=720,
                 BattleError=BattleError,
                 SessionExpired=SessionExpired,
                 BattleUI=lambda device, *, battle_task: SimpleNamespace(
-                    device=device, home=home, capture=device.screenshot, battle_task=battle_task,
+                    device=device, home=home, capture=lambda **_: device.screenshot(), battle_task=battle_task,
                 ),
             ),
+            "battles.win32_window": SimpleNamespace(WindowResizeError=RuntimeError, resize_client_area=resize),
             "dotabyss_agent.device": SimpleNamespace(
                 GameDevice=GameDevice, DeviceError=DeviceError,
                 Toolkit=SimpleNamespace(find_desktop_windows=lambda: windows),
@@ -267,8 +275,15 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             handlers["claim_gifts_new"].assert_called_once()
             self.assertEqual(handlers["claim_gifts_new"].call_args.args[0].device.hwnd, 222)
             self.assertFalse(handlers["claim_gifts_new"].call_args.args[0].battle_task)
+            resize.assert_called_once_with(222, 1280, 720)
             self.assertEqual(self.job.task_status("claim_gifts_new", 333), "window")
+            resize.assert_called_once_with(222, 1280, 720)
             self.assertEqual(self.job.task_status("prepare_home", 444), "done")
+            resize_report = Mock()
+            with patch.object(self.job, "sleep"):
+                self.assertEqual(self.job.task_status("prepare_home", 666, resize_report), "done")
+            resize.assert_called_with(666, 1280, 720)
+            resize_report.assert_called_once_with("已将游戏客户区从 1275×720 调整至 1280×720")
             report = Mock()
             with patch.object(self.job, "save_failure_frame") as save:
                 self.assertEqual(
@@ -285,7 +300,40 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                         handler.assert_called_once()
                         self.assertEqual(handler.call_args.args[0].device.hwnd, 444)
                         self.assertEqual(handler.call_args.args[0].battle_task, task in self.agent.BATTLE_TASKS)
-        self.assertEqual(home.call_count, len(handlers) + 1)
+        self.assertEqual(home.call_count, len(handlers) + 2)
+
+    def test_post_resize_capture_waits_for_new_frame_and_preserves_failure_status(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles.common import BattleError, SessionExpired
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        expected = (1280, 720)
+        old_frame = SimpleNamespace(shape=(720, 1275, 3))
+        new_frame = SimpleNamespace(shape=(720, 1280, 3))
+        arbitrary_size = BattleError("实际客户区截图为 1600×900", status="resolution")
+        for sequence in ([old_frame, new_frame], [arbitrary_size, new_frame]):
+            ui = SimpleNamespace(capture=Mock(side_effect=sequence))
+            with patch.object(self.job, "sleep"):
+                self.assertEqual(self.job._capture_after_resize(ui, expected), expected)
+            self.assertEqual(ui.capture.call_args_list, [call(raw=True)] * 2)
+
+        ui = SimpleNamespace(capture=Mock(return_value=old_frame))
+        with patch.object(self.job, "monotonic", side_effect=[0, 2]):
+            self.assertEqual(self.job._capture_after_resize(ui, expected), (1275, 720))
+
+        ui = SimpleNamespace(capture=Mock(side_effect=arbitrary_size))
+        with patch.object(self.job, "monotonic", side_effect=[0, 2]), self.assertRaises(BattleError) as exc:
+            self.job._capture_after_resize(ui, expected)
+        self.assertIs(exc.exception, arbitrary_size)
+
+        expired = SessionExpired(old_frame)
+        ui = SimpleNamespace(capture=Mock(side_effect=expired))
+        with self.assertRaises(SessionExpired) as exc:
+            self.job._capture_after_resize(ui, expected)
+        self.assertIs(exc.exception.frame, old_frame)
+        ui.capture.assert_called_once_with(raw=True)
 
     def test_startup_dismisses_each_login_reward_before_the_calendar_skip(self):
         try:
