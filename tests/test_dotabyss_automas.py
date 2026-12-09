@@ -333,6 +333,65 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             call(744, 480), call(642, 520), call(642, 520), call(1215, 31), call(537, 481), call(48, 36),
         ])
 
+    def test_startup_clears_the_native_1275_pixel_sound_prompt(self):
+        try:
+            import cv2
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        crop = cv2.imread(str(ROOT / "tests/images/dotabyss_sound_notice_1275.png"))
+        self.assertIsNotNone(crop)
+        sound = np.zeros((720, 1275, 3), dtype=np.uint8)
+        sound[409:510, 438:840] = crop
+        home = np.zeros((720, 1280, 3), dtype=np.uint8)
+        anchor = common.template("common_home_active")
+        height, width = anchor.shape[:2]
+        home[640:640 + height, 101:101 + width] = anchor
+        home = cv2.resize(home, (1275, 720))
+
+        device = Mock()
+        device.screenshot.side_effect = lambda: home if device.click.call_count else sound
+        elapsed = 0.
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        ui = common.BattleUI(device)
+        with patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance):
+            self.assertIs(ui.capture(raw=True), sound)
+            ui.home()
+
+        device.click.assert_called_once_with(740, 478)
+
+    def test_viewport_rejects_unsupported_sizes_and_maps_native_swipe_endpoints(self):
+        try:
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        device = Mock()
+        ui = common.BattleUI(device)
+        device.screenshot.return_value = np.zeros((720, 1275, 3), dtype=np.uint8)
+        self.assertEqual(ui.capture().shape, (720, 1280, 3))
+        ui.swipe(450, 300, 910, 300, 1050)
+        device.swipe.assert_called_once_with(448, 300, 906, 300, 1050)
+
+        for width, height in ((1274, 720), (1280, 719), (1920, 1080)):
+            with self.subTest(width=width, height=height):
+                device.screenshot.return_value = np.zeros((height, width, 3), dtype=np.uint8)
+                with self.assertRaises(common.BattleError) as error:
+                    ui.capture()
+                self.assertEqual(error.exception.status, "resolution")
+                self.assertIn(f"{width}×{height}", str(error.exception))
+
     def test_startup_closes_the_browser_notice_with_the_left_control(self):
         try:
             import numpy as np
@@ -612,6 +671,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
 
     def test_403_stops_navigation_before_matching_or_clicking_the_underlying_scene(self):
         try:
+            import cv2
             import numpy as np
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
@@ -627,12 +687,14 @@ class TestDotAbyssAutoMas(unittest.TestCase):
 
         device = Mock()
         ui = common.BattleUI(device)
-        device.screenshot.return_value = frame
         source = Mock()
         destination = Mock()
-        with self.assertRaises(common.SessionExpired) as error:
-            ui.navigate(source, destination, description="领奖", submit=True)
-        self.assertIs(error.exception.frame, frame)
+        for sample in (frame, cv2.resize(frame, (1275, 720))):
+            with self.subTest(width=sample.shape[1]):
+                device.screenshot.return_value = sample
+                with self.assertRaises(common.SessionExpired) as error:
+                    ui.navigate(source, destination, description="领奖", submit=True)
+                self.assertIs(error.exception.frame, sample)
         source.assert_not_called()
         destination.assert_not_called()
         device.click.assert_not_called()

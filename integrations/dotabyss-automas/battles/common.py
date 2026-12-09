@@ -9,6 +9,9 @@ import numpy as np
 
 
 IMAGES = Path(__file__).with_name("images")
+SCENE_WIDTH = 1280
+SCENE_HEIGHT = 720
+SCENE_WIDTH_TOLERANCE = 5
 HOME_NAV = (84, 615, 94, 94)
 QUEST_NAV = (762, 615, 102, 94)
 ADVENTURES_TITLE = (90, 7, 145, 60)
@@ -104,6 +107,7 @@ class BattleUI:
         self.battle_task = battle_task
         self.submitted = False
         self.report = lambda _message: None
+        self._native_width = SCENE_WIDTH
         self._next_input_at = 0
         self._overlay_click = ClickRetry(self)
         self._disassembly_click = ClickRetry(self, submit=True)
@@ -111,14 +115,25 @@ class BattleUI:
         self._disassembly_submitted_at = None
         self._disassembly_receipt_dismissed = False
 
-    def capture(self):
+    def capture(self, *, raw=False):
         park_cursor = getattr(self.device, "park_cursor", None)
         if park_cursor is not None and park_cursor() is True:
             sleep(0.2)
         frame = self.device.screenshot()
-        if isinstance(frame, np.ndarray) and frame.shape == (720, 1280, 3) and self._session_expired(frame):
+        if not isinstance(frame, np.ndarray):
+            return frame
+        height, width = frame.shape[:2]
+        if height != SCENE_HEIGHT or abs(width - SCENE_WIDTH) > SCENE_WIDTH_TOLERANCE:
+            raise BattleError(f"实际客户区截图为 {width}×{height}", status="resolution")
+        self._native_width = width
+        scene = frame if width == SCENE_WIDTH else cv2.resize(frame, (SCENE_WIDTH, SCENE_HEIGHT))
+        if self._session_expired(scene):
             raise SessionExpired(frame)
-        return frame
+        return frame if raw else scene
+
+    def _native_x(self, x):
+        # Invert the resize's pixel-center mapping before issuing native Win32 input.
+        return min(self._native_width - 1, max(0, int((x + 0.5) * self._native_width / SCENE_WIDTH)))
 
     def _session_expired(self, frame):
         if not self.find_bright("common_session_title", frame, region=SESSION_TITLE):
@@ -186,7 +201,7 @@ class BattleUI:
             return False
         if submit:
             self.submitted = True
-        self.device.click(x, y)
+        self.device.click(self._native_x(x), y)
         self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
         return True
 
@@ -222,7 +237,7 @@ class BattleUI:
         delay = self._next_input_at - monotonic()
         if delay > 0:
             sleep(delay)
-        self.device.swipe(x1, y1, x2, y2, duration)
+        self.device.swipe(self._native_x(x1), y1, self._native_x(x2), y2, duration)
         self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
 
     def _overlay_button(self, frame):
@@ -344,9 +359,13 @@ class BattleUI:
 
     def _startup_prompt(self, frame):
         if self.find("common_sound_notice", frame, region=SOUND_NOTICE):
-            ok = self.find("common_sound_ok", frame, region=SOUND_OK)
+            ok = (self.find("common_sound_ok", frame, region=SOUND_OK)
+                  or self.find("claims_ok", frame, region=SOUND_OK))
             if ok:
-                return "sound", ok
+                x, y, width, height = ok
+                blue, green, red = np.median(frame[y:y + height, x:x + width], axis=(0, 1))
+                if blue < 88 and green >= 153 and red >= 225:
+                    return "sound", ok
         if self.find("common_login_reward_title", frame, region=LOGIN_REWARD_TITLE, threshold=0.86):
             next_box = self.find("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85)
             return ("login_reward", next_box) if next_box else None

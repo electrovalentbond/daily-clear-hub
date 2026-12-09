@@ -58,7 +58,7 @@ def save_failure_frame(task, ui, report, *, frame=None):
 
     path = Path(gettempdir()) / "daily-clear-dotabyss" / f"{task}.png"
     try:
-        wrote, image = cv2.imencode(".png", ui.capture() if frame is None else frame)
+        wrote, image = cv2.imencode(".png", ui.capture(raw=True) if frame is None else frame)
         if wrote:
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(image.tobytes())
@@ -114,8 +114,7 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
         device.bring_to_front()
         ui = BattleUI(device, battle_task=task in BATTLE_HANDLERS)
         ui.report = report
-        if ui.capture().shape[:2] != (720, 1280):
-            return "resolution"
+        ui.capture()  # Validate the viewport before dispatching any task.
         if task == "prepare_home":
             ui.home()
             return "done"
