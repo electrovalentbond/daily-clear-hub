@@ -107,6 +107,7 @@ class BattleUI:
         self.battle_task = battle_task
         self.submitted = False
         self.report = lambda _message: None
+        self.task_popup_button = None
         self._native_width = SCENE_WIDTH
         self._next_input_at = 0
         self._overlay_click = ClickRetry(self)
@@ -206,7 +207,7 @@ class BattleUI:
         return True
 
     def navigate(self, find_button, arrived, *, description, timeout=15,
-                 offsets=((0, 0),), submit=False):
+                 offsets=((0, 0),), submit=False, dismiss_popups=True):
         """Wait for a stable control or destination, retrying only on the verified source."""
         deadline = monotonic() + timeout
         click = ClickRetry(self, submit=submit, offsets=offsets)
@@ -214,7 +215,8 @@ class BattleUI:
         while monotonic() < deadline:
             frame = self.capture()
             now = monotonic()
-            if self.close_overlays(frame):
+            covered = self.close_overlays(frame) if dismiss_popups else self._close_disassembly(frame)
+            if covered:
                 deadline = self._disassembly_deadline(deadline)
                 click.step(None)
                 arrival_since = None
@@ -241,6 +243,8 @@ class BattleUI:
         self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
 
     def _overlay_button(self, frame):
+        if self.task_popup_button and (target := self.task_popup_button(frame)):
+            return target
         if self.find_bright("common_exit_title", frame, region=(530, 181, 231, 66)):
             close = self.find_bright("common_exit_cancel", frame, region=(414, 430, 245, 105))
             if not close:

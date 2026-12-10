@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.4.5",
+    "version": "1.5.0",
     "description": "自动将绑定的日文 DMM 游戏客户区调整为 1280×720。启动、领奖和战斗均使用本地截图识别。",
     "controller": [
         {
@@ -80,7 +80,7 @@
             "name": "DotAbyssExpedition",
             "label": "探索任务",
             "entry": "DotAbyssExpedition",
-            "description": "左右滑动寻找绿色石头奖励，只刷符合条件的免费探索。"
+            "description": "平日只刷绿色石头奖励。活动期间，列表可操作后从最右侧刷「キャンペーン」委托。"
         },
         {
             "name": "DotAbyssMirrorCorridor",

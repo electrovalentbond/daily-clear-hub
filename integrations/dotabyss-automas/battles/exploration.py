@@ -1,4 +1,4 @@
-"""Spend the shared free exploration attempts on green-stone rewards."""
+"""Spend the shared free exploration attempts on campaign cards or green stones."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ import time
 import cv2
 import numpy as np
 
-from .common import BattleError, template
+from .common import CLAIM_NEXT, BattleError, template
+from .exploration_campaign import CAMPAIGN_ATTEMPTS, campaign_attempts, campaign_badges, campaign_cards
+from .exploration_popups import BONUS_DISMISS_TAP, bonus_popup
 from .numbers import read_number
 
 
@@ -28,7 +30,10 @@ SKIP_CONFIRM = (670, 470, 180, 65)
 SKIP_CONFIRM_TAP = (694, 488, 98, 26)
 MAX_SWIPES = 18
 DAILY_ATTEMPTS = 3
-EVENT_DAILY_ATTEMPTS = 6
+
+
+class ExplorationEntryUnconfirmed(BattleError):
+    """The initial exploration entry did not reach an unobstructed quest list."""
 
 
 def _team_tab(ui, frame):
@@ -64,37 +69,59 @@ def _list_ready(ui, frame):
             and ui.find_bright("exploration_reward_label", frame, region=REWARD_HEADER, threshold=.86))
 
 
-def _open_list(ui):
-    frame = ui.read_scene()
-    if ui.find_bright(LIST, frame, region=HEADER):
-        return ui.navigate(lambda _frame: None, lambda current: _list_ready(ui, current),
-                           description="探索任务列表中的奖励")
+def _open_list(ui, *, initial=False):
+    def enter(find_button, ready, description, *, entry_seen=False):
+
+        def source(frame):
+            nonlocal entry_seen
+            button = find_button(frame)
+            entry_seen |= bool(button)
+            return button
+
+        try:
+            return ui.navigate(source, lambda frame: (initial and bonus_popup(ui, frame)) or ready(frame),
+                               description=description, dismiss_popups=not initial)
+        except BattleError as exc:
+            # With no screenshot of the first notice, require a clean destination before fighting.
+            if initial and exc.status == "wrong_scene" and entry_seen:
+                current = ui.capture()
+                if not (find_button(current) or ready(current)):
+                    raise ExplorationEntryUnconfirmed("探索入口未显示可操作的页面，跳过本项") from exc
+            raise
+
+    frame = ui.capture() if initial else ui.read_scene()
+    if initial and bonus_popup(ui, frame):
+        return frame
+    if ui.find(LIST, frame, region=HEADER):
+        return enter(lambda _frame: None, lambda current: _list_ready(ui, current),
+                     "探索任务列表中的奖励", entry_seen=True)
     if not ui.find_bright(TEAM, frame, region=HEADER):
         ui.home()
-        ui.navigate(
-            lambda current: _team_tab(ui, current),
-            lambda current: ui.find_bright(TEAM, current, region=HEADER),
-            description="探索队页面",
-        )
+        frame = enter(lambda current: _team_tab(ui, current),
+                      lambda current: ui.find_bright(TEAM, current, region=HEADER), "探索队页面")
+        if initial and bonus_popup(ui, frame):
+            return frame
 
-    return ui.navigate(lambda current: _list_entry(ui, current), lambda current: _list_ready(ui, current),
-                       description="探索任务列表及其中的奖励")
+    return enter(lambda current: _list_entry(ui, current), lambda current: _list_ready(ui, current),
+                 "探索任务列表及其中的奖励")
 
 
-def _read_attempts(frame, label):
+def _read_attempts(ui, frame, label):
     x, y, width, height = label
     right = x + width
     # Match the label first, then read the two digits without the slash or brackets.
     limit_region = (right + 25, y + 1, 12, height - 1)
     if limit_region[0] + limit_region[2] > frame.shape[1]:
         return None
+    if attempts := campaign_attempts(ui, frame, label):
+        return attempts
     maximum = read_number(frame, limit_region, min_height=8, max_difference=.32)
     if maximum is None:
         # A pale edge of the preceding slash can spill one pixel into this digit's crop.
         maximum = read_number(frame, limit_region, cutoff=.82, min_height=8)
     remaining = read_number(frame, (right + 8, y + 1, 12, height - 1), min_height=8, max_difference=.26)
-    if maximum == EVENT_DAILY_ATTEMPTS:
-        return remaining, maximum  # The activity limit alone is sufficient to skip.
+    if maximum == CAMPAIGN_ATTEMPTS:
+        return remaining if remaining is None or remaining <= maximum else None, maximum
     if maximum == DAILY_ATTEMPTS and remaining is not None and remaining <= maximum:
         return remaining, maximum
     return None
@@ -102,7 +129,7 @@ def _read_attempts(frame, label):
 
 def _daily_attempts(ui, frame):
     # The same counter appears on each card, regardless of its reward or Start button.
-    normal_remaining = []
+    normal_remaining, campaign_remaining = [], []
     for left in range(0, 1280, 300):
         label = ui.find("exploration_attempt_label", frame,
                         region=(left, 549, min(360, 1280 - left), 32), threshold=.86)
@@ -115,11 +142,15 @@ def _daily_attempts(ui, frame):
             region=(label_left, 89, min(110, 1280 - label_left), 37), threshold=.86,
         ):
             continue
-        if attempts := _read_attempts(frame, label):
+        if attempts := _read_attempts(ui, frame, label):
             remaining, maximum = attempts
-            if maximum == EVENT_DAILY_ATTEMPTS:
-                return attempts
-            normal_remaining.append(remaining)
+            if maximum == CAMPAIGN_ATTEMPTS:
+                campaign_remaining.append(remaining)
+            else:
+                normal_remaining.append(remaining)
+    if campaign_remaining:
+        known = (remaining for remaining in campaign_remaining if remaining is not None)
+        return max(known, default=None), CAMPAIGN_ATTEMPTS
     return (max(normal_remaining), DAILY_ATTEMPTS) if normal_remaining else None
 
 
@@ -145,7 +176,7 @@ def _green_start(ui, frame):
         center = start[0] + start[2] // 2
         label = ui.find("exploration_attempt_label", frame,
                         region=(max(0, center - 70), 549, 95, 32), threshold=.86)
-        attempts = _read_attempts(frame, label) if label else None
+        attempts = _read_attempts(ui, frame, label) if label else None
         if attempts is None:
             raise BattleError("未能读取探索任务的免费次数", status="wrong_scene")
         return start, attempts
@@ -199,7 +230,9 @@ def _find_green_quest(ui, frame):
     for direction in (-1, 1):
         for _ in range(MAX_SWIPES):
             counts = _daily_attempts(ui, frame)
-            if counts and (counts[0] == 0 or counts[1] == EVENT_DAILY_ATTEMPTS):
+            if campaign_badges(ui, frame):
+                return None, (None, CAMPAIGN_ATTEMPTS)
+            if counts and (counts[0] == 0 or counts[1] == CAMPAIGN_ATTEMPTS):
                 return None, counts
             quest = _green_start(ui, frame)
             if quest is not None:
@@ -213,6 +246,46 @@ def _find_green_quest(ui, frame):
         else:
             raise BattleError("探索任务列表扫描超时", status="wrong_scene")
     return None, None
+
+
+def _rightmost_campaign(ui, frame):
+    cards = campaign_cards(ui, frame)
+    if not cards:
+        return None
+    start, label = cards[0]
+    counts = _read_attempts(ui, frame, label) if label else None
+    if start is None or counts is None or counts[0] is None or counts[1] != CAMPAIGN_ATTEMPTS:
+        raise BattleError("未能核对最右侧活动委托的开始按钮和免费次数", status="wrong_scene")
+    return start, counts
+
+
+def _find_campaign_quest(ui, frame):
+    # Move to the right edge before considering any card. Scan left only if necessary.
+    for direction in (1, -1):
+        for swipes in range(MAX_SWIPES + 1):
+            if _daily_attempts(ui, frame) == (0, CAMPAIGN_ATTEMPTS):
+                return None, (0, CAMPAIGN_ATTEMPTS)
+            thumb = _scroll_thumb(frame)
+            if thumb is None:
+                raise BattleError("未能确认探索活动列表的滚动位置", status="wrong_scene")
+            at_right = thumb[1] >= 1267
+            if (at_right or direction < 0) and (quest := _rightmost_campaign(ui, frame)):
+                start, counts = quest
+                return (start if counts[0] > 0 else None), counts
+            at_edge = at_right if direction > 0 else thumb[0] <= 12
+            if at_edge:
+                break
+            if swipes == MAX_SWIPES:
+                raise BattleError("探索活动列表扫描超时", status="wrong_scene")
+            frame = _scroll(ui, direction, thumb)
+    return None, None
+
+
+def _campaign_spent(ui, frame, previous):
+    if _list_ready(ui, frame) and (counts := _daily_attempts(ui, frame)):
+        remaining, limit = counts
+        return limit == CAMPAIGN_ATTEMPTS and remaining is not None and remaining < previous
+    return False
 
 
 def _green_detail(ui, frame):
@@ -258,8 +331,8 @@ def _skip_caption(frame):
     return None
 
 
-def _detail_action(ui, frame):
-    if not _green_detail(ui, frame):
+def _detail_action(ui, frame, *, verify_detail=_green_detail):
+    if not verify_detail(ui, frame):
         return None, None
 
     # In three-button details, the central Skip label can be white or muted gray.
@@ -281,7 +354,7 @@ def _detail_action(ui, frame):
     return None, None
 
 
-def _wait_detail_action(ui):
+def _wait_detail_action(ui, verify_detail):
     deadline = time.monotonic() + 8
     previous = None
     seen_at = None
@@ -290,7 +363,7 @@ def _wait_detail_action(ui):
         frame = ui.read_scene()
         now = time.monotonic()
         deadline += now - reading_started
-        action = _detail_action(ui, frame)[0]
+        action = _detail_action(ui, frame, verify_detail=verify_detail)[0]
         if action != previous:
             previous = action
             seen_at = now
@@ -300,32 +373,40 @@ def _wait_detail_action(ui):
     raise BattleError("未能确认探索详情可跳过或允许直接出击", status="wrong_scene")
 
 
-def _start_quest(ui, start):
+def _start_quest(ui, start, *, campaign_count=None):
+    def visible_detail(ui, frame):
+        return ui.find_bright(DETAIL, frame, region=DETAIL_HEADER)
+
+    verify_detail = visible_detail if campaign_count is not None else _green_detail
+    quest_name = "活动委托" if campaign_count is not None else "绿色石头探索任务"
+
     def start_button(frame):
         if not _list_ready(ui, frame):
             return None
-        quest = _green_start(ui, frame)
-        if (quest and quest[1][1] == DAILY_ATTEMPTS and quest[1][0] > 0
-                and abs(quest[0][0] - start[0]) <= 4):
-            return quest[0]
+        quest = _rightmost_campaign(ui, frame) if campaign_count is not None else _green_start(ui, frame)
+        if quest and abs(quest[0][0] - start[0]) <= 4:
+            remaining, limit = quest[1]
+            if campaign_count is not None and quest[1] == (campaign_count, CAMPAIGN_ATTEMPTS):
+                return quest[0]
+            if campaign_count is None and limit == DAILY_ATTEMPTS and remaining > 0:
+                return quest[0]
         return None
 
-    frame = ui.navigate(start_button, lambda current: ui.find_bright(DETAIL, current, region=DETAIL_HEADER),
-                        description="绿色石头探索任务详情")
-    if not _green_detail(ui, frame):
+    frame = ui.navigate(start_button, lambda current: visible_detail(ui, current), description=f"{quest_name}详情")
+    if campaign_count is None and not _green_detail(ui, frame):
         raise BattleError("探索任务详情未显示绿色石头奖励", status="wrong_scene")
 
-    action = _wait_detail_action(ui)
+    action = _wait_detail_action(ui, verify_detail)
 
     def detail_button(current):
-        current_action, button = _detail_action(ui, current)
+        current_action, button = _detail_action(ui, current, verify_detail=verify_detail)
         return button if current_action == action else None
 
     def skip_prompt(current):
         return ui.find_bright("exploration_skip_prompt", current, region=SKIP_PROMPT)
 
     if action == "skip":
-        prompt = ui.navigate(detail_button, skip_prompt, description="绿色石头探索的跳过确认")
+        prompt = ui.navigate(detail_button, skip_prompt, description=f"{quest_name}跳过确认")
         x, y, w, h = SKIP_COUNT
         # Compare the counter lettering independently of the scene behind the dialog.
         remaining = prompt[y:y + h, x:x + w].min(axis=2) >= 200
@@ -339,7 +420,17 @@ def _start_quest(ui, start):
     else:
         enter = detail_button
 
-    ui.battle(start=enter, return_to=DETAIL)
+    if action == "skip" and campaign_count is not None:
+        def skipped(current):
+            return (_campaign_spent(ui, current, campaign_count)
+                    or ui.find_bright("common_claim_next", current, region=CLAIM_NEXT, threshold=.85))
+
+        frame = ui.navigate(enter, skipped, description=f"{quest_name}跳过结算", timeout=30, submit=True)
+        if _campaign_spent(ui, frame, campaign_count):
+            return
+        ui.battle(return_to=DETAIL)
+    else:
+        ui.battle(start=enter, return_to=DETAIL)
     frame = ui.read_scene()
     if ui.find_bright(DETAIL, frame, region=DETAIL_HEADER):
         def close_detail(current):
@@ -352,12 +443,44 @@ def _start_quest(ui, start):
                     or ui.find_bright(TEAM, current, region=HEADER), description="关闭探索详情后的列表")
 
 
+def _campaign_popup_button(ui, frame):
+    return BONUS_DISMISS_TAP if bonus_popup(ui, frame) else None
+
+
+def _run_campaign(ui, frame):
+    ui.task_popup_button = lambda current: _campaign_popup_button(ui, current)
+    for completed in range(CAMPAIGN_ATTEMPTS):
+        start, counts = _find_campaign_quest(ui, frame)
+        if counts == (0, CAMPAIGN_ATTEMPTS):
+            ui.report("探索活动的当日免费次数已用完")
+            return "done" if completed else "skipped"
+        if start is None:
+            ui.report("已检查探索列表，没有可做的活动委托")
+            return "done" if completed else "skipped"
+
+        remaining, _ = counts
+        _start_quest(ui, start, campaign_count=remaining)
+        _open_list(ui)
+        frame = ui.navigate(lambda _: None, lambda current: _campaign_spent(ui, current, remaining),
+                            description="活动委托结算后的免费次数")
+    return "done"
+
+
 def run(ui):
+    try:
+        frame = _open_list(ui, initial=True)
+    except ExplorationEntryUnconfirmed as exc:
+        ui.report(str(exc))
+        return "skipped"
+    if bonus_popup(ui, frame):
+        ui.task_popup_button = lambda current: _campaign_popup_button(ui, current)
+        ui.report("进入探索时显示活动提示，跳过本项")
+        return "skipped"
+
     for completed in range(DAILY_ATTEMPTS):
-        start, counts = _find_green_quest(ui, _open_list(ui))
-        if counts and counts[1] == EVENT_DAILY_ATTEMPTS:
-            ui.report("探索任务的每日上限为 6 次，跳过本项任务")
-            return "skipped"
+        start, counts = _find_green_quest(ui, frame)
+        if counts and counts[1] == CAMPAIGN_ATTEMPTS:
+            return _run_campaign(ui, ui.read_scene())
         if counts and counts[0] == 0:
             ui.report("探索任务的当日免费次数已用完")
             return "done"
@@ -365,4 +488,6 @@ def run(ui):
             ui.report("已检查探索列表，没有发现奖励为绿色石头的任务")
             return "done" if completed else "skipped"
         _start_quest(ui, start)
+        if completed + 1 < DAILY_ATTEMPTS:
+            frame = _open_list(ui)
     return "done"

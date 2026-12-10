@@ -1,0 +1,148 @@
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
+
+
+PROJECT = Path(__file__).resolve().parents[1] / "integrations" / "dotabyss-automas"
+
+
+class TestDotAbyssExplorationCampaign(unittest.TestCase):
+    def setUp(self):
+        try:
+            import cv2
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, exploration, numbers
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+        self.cv2, self.np = cv2, np
+        self.common, self.exploration, self.numbers = common, exploration, numbers
+        self.elapsed = 0.
+        clock = SimpleNamespace(monotonic=lambda: self.elapsed, sleep=self.advance)
+        patches = (
+            patch.object(exploration, "time", clock),
+            patch.multiple(common, monotonic=clock.monotonic, sleep=clock.sleep),
+        )
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+
+    def advance(self, seconds):
+        self.elapsed += seconds
+
+    def place(self, frame, name, x, y):
+        asset = self.common.template(name)
+        height, width = asset.shape[:2]
+        frame[y:y + height, x:x + width] = asset
+
+    def frame(self, *templates):
+        frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)
+        for name, x, y in templates:
+            self.place(frame, name, x, y)
+        return frame
+
+    def bonus(self):
+        return self.frame(("exploration_bonus_title", 473, 120), ("exploration_bonus_body", 460, 513),
+                          ("common_claim_next", 565, 599))
+
+    def quest_list(self, remaining, *, left):
+        frame = self.frame(("exploration_list", 107, 23), ("common_back", 14, 12))
+        if left:
+            frame[650:655, 670:1070] = 180
+            centers = (363, 722)
+        else:
+            frame[650:655, 870:1272] = 180
+            centers = (363, 722, 1082)
+        digit = self.numbers._number_glyphs()[str(remaining)].astype(self.np.uint8)
+        glyph = self.cv2.resize(digit, (8, 11), interpolation=self.cv2.INTER_NEAREST_EXACT) > 0
+        for index, center in enumerate(centers):
+            self.place(frame, "exploration_reward_label", center + 119, 99)
+            self.place(frame, "exploration_start", center - 25, 529)
+            self.place(frame, "exploration_attempt_label", center - 58, 558)
+            self.place(frame, "exploration_campaign_limit", center + 30, 559)
+            frame[562:573, center + 15:center + 23][glyph] = 255
+            if index:
+                self.place(frame, "exploration_campaign_badge", center - 61, 346)
+        return frame
+
+    def test_first_notice_skips_exploration_without_pressing_it(self):
+        team = self.frame(("exploration_team", 106, 24), ("exploration_entry", 993, 480))
+        for popup in (self.bonus(), self.frame()):
+            with self.subTest(known_bonus=self.np.any(popup)):
+                device = Mock()
+                device.screenshot.side_effect = lambda: popup if device.click.call_count else team
+                ui = self.common.BattleUI(device)
+                with patch.object(ui, "_overlay_button", side_effect=lambda frame: (10, 10, 4, 4) if frame is popup else None):
+                    self.assertEqual(self.exploration.run(ui), "skipped")
+                device.click.assert_called_once_with(1122, 494)
+                device.swipe.assert_not_called()
+                self.assertFalse(ui.submitted)
+
+    def test_campaign_goes_to_the_right_after_each_clear_and_handles_bonus(self):
+        lists = {(count, left): self.quest_list(count, left=left)
+                 for count in range(4) for left in (True, False)}
+        screen = lists[3, True]
+        remaining = 3
+        popup = self.bonus()
+        device = Mock()
+        device.screenshot.side_effect = lambda: screen
+
+        def swipe(*args):
+            nonlocal screen
+            self.assertIs(screen, lists[remaining, True])
+            self.assertEqual(args, (910, 300, 450, 300, 1050))
+            screen = lists[remaining, False]
+
+        def dismiss(x, y):
+            nonlocal screen
+            self.assertIs(screen, popup)
+            self.assertEqual((x, y), (640, 690))
+            screen = lists[remaining, True]
+
+        def finish(_ui, start, *, campaign_count):
+            nonlocal remaining, screen
+            self.assertEqual(start, (1057, 529, 51, 24))
+            self.assertEqual(campaign_count, remaining)
+            self.assertIs(screen, lists[remaining, False])
+            remaining -= 1
+            screen = popup if remaining == 1 else lists[remaining, True]
+
+        device.swipe.side_effect = swipe
+        device.click.side_effect = dismiss
+        ui = self.common.BattleUI(device)
+        with patch.object(self.exploration, "_start_quest", side_effect=finish) as start:
+            self.assertEqual(self.exploration.run(ui), "done")
+        self.assertEqual([item.kwargs["campaign_count"] for item in start.call_args_list], [3, 2, 1])
+        self.assertEqual(device.swipe.call_count, 3)
+        device.click.assert_called_once_with(640, 690)
+
+    def test_tagged_quest_can_fight_without_a_green_detail_reward(self):
+        quest = self.quest_list(4, left=False)
+        detail = self.frame(("exploration_detail", 560, 33), ("exploration_no_skip_cancel", 474, 634),
+                            ("exploration_sortie", 716, 635))
+        reward = self.frame(("common_claim_next", 565, 599))
+        screens = [quest, detail, reward, self.quest_list(3, left=False)]
+        device = Mock()
+        device.screenshot.side_effect = lambda: screens[0]
+        device.click.side_effect = lambda *_: screens.pop(0)
+        ui = self.common.BattleUI(device)
+        self.exploration._start_quest(ui, (1057, 529, 51, 24), campaign_count=4)
+        self.assertEqual(device.click.call_args_list, [call(1082, 541), call(745, 649), call(2, 2)])
+
+    def test_skip_accepts_bonus_then_a_decremented_list_without_a_reward_screen(self):
+        quest = self.quest_list(4, left=False)
+        detail = self.frame(("exploration_detail", 560, 33), ("exploration_skip", 588, 635))
+        prompt = self.frame(("exploration_skip_prompt", 495, 241), ("exploration_confirm_skip", 694, 488))
+        screens = [quest, detail, prompt, self.bonus(), self.quest_list(3, left=False)]
+        device = Mock()
+        device.screenshot.side_effect = lambda: screens[0]
+        device.click.side_effect = lambda *_: screens.pop(0)
+        ui = self.common.BattleUI(device)
+        ui.task_popup_button = lambda frame: self.exploration._campaign_popup_button(ui, frame)
+        self.exploration._start_quest(ui, (1057, 529, 51, 24), campaign_count=4)
+        self.assertEqual(device.click.call_args_list, [
+            call(1082, 541), call(640, 648), call(743, 501), call(640, 690),
+        ])

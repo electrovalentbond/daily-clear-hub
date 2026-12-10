@@ -782,7 +782,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             import cv2
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
-                from battles import exploration
+                from battles import common, exploration
         except ImportError as exc:
             self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
 
@@ -790,8 +790,9 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         frame = cv2.imread(str(image))
         self.assertIsNotNone(frame)
         label = (0, 0, 63, 18)
-        self.assertEqual(exploration._read_attempts(frame, label), (2, 3))
-        self.assertIsNone(exploration._read_attempts(frame[:, :-1], label))
+        ui = common.BattleUI(None)
+        self.assertEqual(exploration._read_attempts(ui, frame, label), (2, 3))
+        self.assertIsNone(exploration._read_attempts(ui, frame[:, :-1], label))
 
     def test_exploration_checks_the_shared_limit_before_looking_for_green_rewards(self):
         try:
