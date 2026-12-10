@@ -39,15 +39,13 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
         tasks = {}
         for row in interface["task"]:
-            if row["name"] == "DotAbyssShutdown":
-                continue
             action = pipeline[row["entry"]]["action"]
             self.assertEqual(action["type"], "Custom")
             self.assertEqual(action["param"]["custom_action"], "DailyClearDotAbyss")
             tasks[row["name"]] = action["param"]["custom_action_param"]["task"]
         self.assertEqual(set(tasks.values()), self.agent.TASKS)
-        self.assertEqual(len(tasks), 9)
-        self.assertEqual(self.agent.TASKS, {self.agent.STARTUP_TASK, *self.job.TASK_HANDLERS})
+        self.assertEqual(len(tasks), 10)
+        self.assertEqual(self.agent.TASKS, {self.agent.STARTUP_TASK, self.agent.SHUTDOWN_TASK, *self.job.TASK_HANDLERS})
         self.assertEqual(interface["task"][0]["name"], "DotAbyssPrepareHome")
         self.assertTrue(interface["task"][0]["default_check"])
         self.assertEqual(
@@ -60,7 +58,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         )
         self.assertNotIn("github", interface)
 
-    def test_shutdown_is_native_and_requires_opt_in(self):
+    def test_shutdown_is_maintenance_guarded_and_requires_opt_in(self):
         interface = json.loads((PROJECT / "interface.json").read_text(encoding="utf-8"))
         pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
         name = "DotAbyssShutdown"
@@ -74,8 +72,46 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 self.assertNotIn(name, [row["name"] for row in preset["task"]])
         self.assertEqual(pipeline[name], {
             "recognition": "DirectHit",
-            "action": {"type": "StopApp", "param": {"package": ""}},
+            "action": {
+                "type": "Custom",
+                "param": {"custom_action": "DailyClearDotAbyss", "custom_action_param": {"task": "shutdown"}},
+            },
         })
+
+    def test_maintenance_marks_every_remaining_task_successful_without_game_input(self):
+        for first, preceding in (("prepare_home", ()), ("expedition", ("prepare_home",))):
+            with self.subTest(first=first):
+                pending = sorted(self.agent.TASKS.difference((*preceding, first, "shutdown")))
+                queue = (*preceding, first, *pending, "shutdown")
+                tasker = Mock(stopping=False)
+                context = SimpleNamespace(tasker=tasker)
+                with (
+                    patch.object(self.agent, "_maintenance_skip_active", False),
+                    patch.object(self.agent, "execute_task", side_effect=["done"] * len(preceding) + ["maintenance"]) as execute,
+                    redirect_stdout(StringIO()) as log,
+                ):
+                    for task in queue:
+                        args = SimpleNamespace(custom_action_param=json.dumps({"task": task}))
+                        self.assertTrue(self.agent.DailyClearDotAbyss().run(context, args))
+                self.assertEqual(execute.call_args_list, [call(context, task) for task in (*preceding, first)])
+                self.assertEqual(tasker.mock_calls, [])
+                self.assertIn("关闭游戏，因游戏更新维护跳过，按成功结束", log.getvalue())
+
+    def test_ordinary_shutdown_still_calls_the_bound_win32_controller(self):
+        tasker = Mock(stopping=False)
+        tasker.controller.connected = True
+
+        def stop_app(_package):
+            tasker.controller.connected = False
+
+        tasker.controller.post_stop_app.side_effect = stop_app
+        context = SimpleNamespace(tasker=tasker)
+        args = SimpleNamespace(custom_action_param='{"task":"shutdown"}')
+        with patch.object(self.agent, "execute_task", return_value="done") as execute, redirect_stdout(StringIO()):
+            self.assertTrue(self.agent.DailyClearDotAbyss().run(context, args))
+
+        execute.assert_called_once_with(context, "shutdown")
+        self.assertEqual(tasker.mock_calls, [call.controller.post_stop_app("")])
 
     def test_startup_failure_stops_this_queue_without_waiting(self):
         for status in ("done", "wrong_scene", subprocess.TimeoutExpired("job.py", 150)):
@@ -187,6 +223,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 ("claim_missions", "done", 0, "done"),
                 ("claim_missions", "blocked", 0, "blocked"),
                 ("claim_missions", "session_expired", 0, "session_expired"),
+                ("claim_missions", "maintenance", 0, "maintenance"),
+                ("claim_missions", "maintenance", 1, ValueError),
                 ("other", "done", 0, ValueError),
                 ("claim_missions", "done", 1, ValueError),
             ):
@@ -210,6 +248,9 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             status = "session_expired"
             frame = object()
 
+        class ServerMaintenance(BattleError):
+            status = "maintenance"
+
         resize_frames = iter(((720, 1275, 3), (720, 1280, 3)))
 
         class GameDevice:
@@ -226,6 +267,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             def screenshot(self):
                 if self.hwnd == 555:
                     raise SessionExpired("403")
+                if self.hwnd == 777:
+                    raise ServerMaintenance("游戏更新维护中")
                 shape = next(resize_frames) if self.hwnd == 666 else (720, 1280, 3)
                 return SimpleNamespace(shape=shape)
 
@@ -236,6 +279,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             SimpleNamespace(hwnd=444, class_name="UnityWndClass", window_name="ドットアビス"),
             SimpleNamespace(hwnd=555, class_name="UnityWndClass", window_name="ドットアビス"),
             SimpleNamespace(hwnd=666, class_name="UnityWndClass", window_name="ドットアビス"),
+            SimpleNamespace(hwnd=777, class_name="UnityWndClass", window_name="ドットアビス"),
         ]
         home = Mock()
         resize = Mock(side_effect=lambda hwnd, *_: (1275, 720) if hwnd == 666 else (1280, 720))
@@ -244,6 +288,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 SCENE_WIDTH=1280,
                 SCENE_HEIGHT=720,
                 BattleError=BattleError,
+                ServerMaintenance=ServerMaintenance,
                 SessionExpired=SessionExpired,
                 BattleUI=lambda device, *, battle_task: SimpleNamespace(
                     device=device, home=home, capture=lambda **_: device.screenshot(), battle_task=battle_task,
@@ -292,6 +337,13 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 self.assertEqual(save.call_args.args[0], "claim_gifts_new-403")
                 self.assertIs(save.call_args.kwargs["frame"], SessionExpired.frame)
             report.assert_called_once_with("403")
+            report.reset_mock()
+            with patch.object(self.job, "save_failure_frame") as save:
+                self.assertEqual(self.job.task_status("prepare_home", 777, report, record_failure=True), "maintenance")
+                self.assertEqual(self.job.task_status("shutdown", 777, report, record_failure=True), "maintenance")
+                save.assert_not_called()
+            self.assertEqual(report.call_args_list, [call("游戏更新维护中")] * 2)
+            self.assertEqual(self.job.task_status("shutdown", 444), "done")
             handlers["claim_gifts_new"].assert_called_once()
             for task, handler in handlers.items():
                 if task != "claim_gifts_new":
@@ -754,6 +806,57 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertIs(ui.capture(), another_code)
         device.screenshot.return_value = frame // 3
         self.assertIs(ui.capture(), device.screenshot.return_value)
+
+    def test_maintenance_screen_requires_its_title_and_foreground_body(self):
+        try:
+            import cv2
+            import numpy as np
+
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        title, body = np.zeros((720, 1280, 3), dtype=np.uint8), np.zeros((720, 1280, 3), dtype=np.uint8)
+        for target, name, x, y in ((title, "client_maintenance_title", 378, 218),
+                                   (body, "client_maintenance_body", 429, 406)):
+            asset = common.template(name)
+            height, width = asset.shape[:2]
+            target[y:y + height, x:x + width] = asset
+        notice = title + body  # The changing maintenance end time is absent.
+        device = Mock()
+        ui = common.BattleUI(device)
+        for frame in (notice, cv2.resize(notice, (1275, 720))):
+            device.screenshot.return_value = frame
+            with self.assertRaises(common.ServerMaintenance) as error:
+                ui.home()
+            self.assertEqual(error.exception.status, "maintenance")
+        for frame in (title, body, notice // 3):
+            device.screenshot.return_value = frame
+            self.assertIs(ui.capture(), frame)
+        device.click.assert_not_called()
+
+    def test_maintenance_during_a_task_or_its_return_to_home_ends_the_queue_attempt(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles.common import ServerMaintenance
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        for during_home in (False, True):
+            with self.subTest(during_home=during_home):
+                error = ServerMaintenance()
+                run = Mock(return_value="done", side_effect=None if during_home else error)
+                ui = SimpleNamespace(home=Mock(side_effect=error if during_home else None))
+                with (
+                    patch.object(self.job, "import_module", return_value=SimpleNamespace(run=run)),
+                    patch.object(self.job, "save_failure_frame") as save,
+                    self.assertRaises(ServerMaintenance),
+                ):
+                    self.job.run_local_task("expedition", ui, Mock(), record_failure=True)
+                run.assert_called_once_with(ui)
+                self.assertEqual(ui.home.call_count, int(during_home))
+                save.assert_not_called()
 
     def test_403_during_a_task_or_its_return_to_home_is_propagated_without_a_replay(self):
         try:

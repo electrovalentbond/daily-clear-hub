@@ -7,6 +7,8 @@ from time import monotonic, sleep
 import cv2
 import numpy as np
 
+from .client_update import server_maintenance_visible
+
 
 IMAGES = Path(__file__).with_name("images")
 SCENE_WIDTH = 1280
@@ -59,6 +61,11 @@ class SessionExpired(BattleError):
     def __init__(self, frame):
         super().__init__("游戏显示错误代码 403，本轮操作已中断", status="session_expired")
         self.frame = frame
+
+
+class ServerMaintenance(BattleError):
+    def __init__(self):
+        super().__init__("游戏更新维护中", status="maintenance")
 
 
 @lru_cache(maxsize=None)
@@ -130,6 +137,8 @@ class BattleUI:
         scene = frame if width == SCENE_WIDTH else cv2.resize(frame, (SCENE_WIDTH, SCENE_HEIGHT))
         if self._session_expired(scene):
             raise SessionExpired(frame)
+        if server_maintenance_visible(self, scene):
+            raise ServerMaintenance()
         return frame if raw else scene
 
     def _native_x(self, x):
@@ -498,7 +507,7 @@ class BattleUI:
             frame = self.capture()
             try:
                 covered = self.close_overlays(frame)
-            except SessionExpired:
+            except (SessionExpired, ServerMaintenance):
                 raise
             except (OSError, RuntimeError) as exc:
                 if defeated:

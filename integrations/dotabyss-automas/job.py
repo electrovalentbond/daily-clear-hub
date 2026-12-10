@@ -27,14 +27,14 @@ TASK_HANDLERS = {
 
 
 def run_local_task(task, ui, report, *, record_failure=False):
-    from battles.common import BattleError, SessionExpired
+    from battles.common import BattleError, ServerMaintenance, SessionExpired
 
     module, handler = TASK_HANDLERS[task]
     run = getattr(import_module(f"battles.{module}"), handler)
     for attempt in range(2):
         try:
             status = run(ui)
-        except SessionExpired:
+        except (SessionExpired, ServerMaintenance):
             raise
         except BattleError as exc:
             report(str(exc))
@@ -55,7 +55,7 @@ def run_local_task(task, ui, report, *, record_failure=False):
 
 def save_failure_frame(task, ui, report, *, frame=None):
     import cv2
-    from battles.common import SessionExpired
+    from battles.common import ServerMaintenance, SessionExpired
 
     path = Path(gettempdir()) / "daily-clear-dotabyss" / f"{task}.png"
     try:
@@ -64,18 +64,18 @@ def save_failure_frame(task, ui, report, *, frame=None):
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(image.tobytes())
             report(f"恢复前截图 {path}")
-    except SessionExpired:
+    except (SessionExpired, ServerMaintenance):
         raise
     except (OSError, RuntimeError, cv2.error):
         pass  # Diagnostics must not change the task's recovery outcome.
 
 
 def recover_home(ui, report):
-    from battles.common import SessionExpired
+    from battles.common import ServerMaintenance, SessionExpired
 
     try:
         ui.home()
-    except SessionExpired:
+    except (SessionExpired, ServerMaintenance):
         raise
     except (OSError, RuntimeError) as exc:
         report(f"返回主城失败（{exc}）")
@@ -155,6 +155,8 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
         if task == "prepare_home":
             ui.home()
             return "done"
+        if task == "shutdown":
+            return "done"  # The agent will close the bound native controller after this check.
         return run_local_task(task, ui, report, record_failure=record_failure)
     except SessionExpired as exc:
         report(str(exc))

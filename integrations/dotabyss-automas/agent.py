@@ -14,8 +14,11 @@ from maa.custom_action import CustomAction
 INSTALL_CONFIG = Path(__file__).with_name("local.json")
 JOB = Path(__file__).with_name("job.py")
 STARTUP_TASK = "prepare_home"
+SHUTDOWN_TASK = "shutdown"
 SESSION_COOLDOWN_SECONDS = 60
 WINDOW_CLOSE_SECONDS = 10
+# AUTO-MAS starts a fresh Agent per run attempt. Keep the skip within that attempt.
+_maintenance_skip_active = False
 BATTLE_TASKS = {
     "adventure_forces": "势力任务",
     "adventure_intercept": "迎击战",
@@ -28,6 +31,7 @@ LOCAL_TASKS = {
     "claim_gifts_new": "领取礼物",
     "daily_pack": "领取每日免费礼包",
     "claim_missions": "领取任务奖励",
+    SHUTDOWN_TASK: "关闭游戏",
     **BATTLE_TASKS,
 }
 CONTINUE_AFTER_DEFEAT = {"adventure_forces", "adventure_intercept"}
@@ -46,6 +50,7 @@ TASK_STATUS = {
     "window": "无法连接已选的 DMM 游戏窗口，请打开游戏并保持在桌面上",
     "resolution": "请在游戏内将窗口分辨率设为 1280×720",
     "session_expired": "游戏显示错误代码 403",
+    "maintenance": "游戏更新维护中",
 }
 
 
@@ -83,6 +88,8 @@ def execute_task(context, task: str) -> str:
     timeout = 1200 if task in BATTLE_TASKS else 720
     if task == STARTUP_TASK:
         timeout = 150
+    elif task == SHUTDOWN_TASK:
+        timeout = 30
     with TemporaryDirectory(prefix="daily-clear-dotabyss-") as directory:
         result_path = Path(directory) / "result.json"
         command = [str(python), "-I", "-B", "-X", "utf8", str(JOB), task, str(hwnd), str(result_path)]
@@ -101,7 +108,7 @@ def execute_task(context, task: str) -> str:
     status = result.get("status")
     if not isinstance(status, str) or status not in TASK_STATUS:
         raise ValueError("Dot Abyss 返回未知的任务状态")
-    if code != 0 and status in {"done", "skipped", "defeat"}:
+    if code != 0 and status in {"done", "skipped", "defeat", "maintenance"}:
         raise ValueError(f"Dot Abyss 未正常退出（退出码 {code}）")
     detail = result.get("detail")
     if isinstance(detail, str) and detail:
@@ -117,7 +124,9 @@ def fail_task(context, task):
     return False
 
 
-def close_stale_game(tasker):
+def close_bound_game(tasker):
+    if tasker.stopping:
+        return False
     controller = tasker.controller
     if not controller.connected:
         return True
@@ -147,7 +156,7 @@ def recover_session(context):
         return False
 
     try:
-        closed = close_stale_game(tasker)
+        closed = close_bound_game(tasker)
     except (OSError, RuntimeError):
         closed = False
     if tasker.stopping:
@@ -161,17 +170,33 @@ def recover_session(context):
     return False
 
 
+def _skip_for_maintenance(task):
+    print(f"Dot Abyss 任务 {LOCAL_TASKS[task]}，因游戏更新维护跳过，按成功结束", flush=True)
+    return True
+
+
 @AgentServer.custom_action("DailyClearDotAbyss")
 class DailyClearDotAbyss(CustomAction):
     def run(self, context, argv):
+        global _maintenance_skip_active
+
         task = None
         try:
             payload = json.loads(getattr(argv, "custom_action_param", "") or "null")
             task = payload.get("task") if isinstance(payload, dict) else None
             if not isinstance(task, str) or task not in TASKS:
                 raise ValueError("AUTO-MAS 的 Dot Abyss 任务参数无效")
+            if _maintenance_skip_active:
+                return _skip_for_maintenance(task)
             print(f"开始 Dot Abyss 任务 {LOCAL_TASKS.get(task, task)}", flush=True)
             status = execute_task(context, task)
+            if status == "maintenance":
+                _maintenance_skip_active = True
+                print("检测到像素深渊维护页面，本项和其余任务因游戏更新维护按成功跳过", flush=True)
+                return _skip_for_maintenance(task)
+            if task == SHUTDOWN_TASK and status == "done" and not close_bound_game(context.tasker):
+                print("[ERROR] 未能关闭 AUTO-MAS 绑定的像素深渊窗口", flush=True)
+                return False
         except subprocess.TimeoutExpired:
             print("Dot Abyss 任务执行超时", flush=True)
             return fail_task(context, task)
