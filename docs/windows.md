@@ -133,6 +133,8 @@ git pull --ff-only
 - **公主连结、崩坏学园 2、NIKKE、学园偶像大师和 Dot Abyss 的 Hub 版本** 先快进拉取当前 Hub 仓库的 `main`，再安装 Hub 已适配的版本。MFW 项目会同步到原托管，保留账号和队列。上游领先于 Hub 锁定版本时，检查日志会报告上游变化，安装按 Hub 的兼容版本执行。[来源目录同步](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/api_service/embedded.py#L394-L518)
 - **绝区零一条龙、MaaEnd 专项托管、其他自行维护来源目录的项目** 在此任务中显示检查结果。绝区零通过一条龙安装器更新代码，MaaEnd 专项可开启「MaaEnd 程序更新 → 接管更新」，自行维护的来源目录更新后可在对应托管点「立即同步」。[一条龙启动器更新流程](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/v2.6.1/src/one_dragon/launcher/runtime_launcher.py#L118-L133) · [MaaEnd 专项更新](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaEnd/manager.py#L292-L352)
 
+GitHub REST API 限流或拒绝版本查询时，Maa_bbb 和 BetterGI 会尝试从 GitHub 官方发布页读取版本及 SHA-256，下载后照常校验。网络失败日志会带上请求路径、HTTP 状态码，以及能读到的代理认证或限流信息。看到 `curl 22` 时，请一起查看同一行的 HTTP 状态码。[GitHub 限流说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+
 ### 查看 Maa_bbb 补丁冲突日志
 
 如果发行版修改了 `agent/custom/action/ElysianRun.py`，或该文件缺失、补丁锚点不匹配，维护任务会在导入前报错。日志会列出托管、版本、文件路径和可读取的差异。先看 AUTO-MAS「历史记录」里这次「更新情况」或「开始更新」的日志。完整文件也保存在工具根目录的 `maintenance-automas\logs\check` 和 `maintenance-automas\logs\apply`。

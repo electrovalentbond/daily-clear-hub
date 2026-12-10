@@ -16,8 +16,10 @@ from core.automas_backend import (
 )
 from core.maabbb_elysian import ACTION as MAA_BBB_PATCH_FILE, check_update as check_maabbb_patch
 from core.maintenance_bettergi import apply_update as update_bettergi, read_version as bettergi_version
+from core.maintenance_github_release import public_latest_release
 from core.maintenance_maabbb import official_release as maabbb_release, prepare_release as prepare_maabbb_release
 from core.maintenance_mas import hsr_update, mfw_update, source_status, sync_source
+from core.maintenance_network import UpdateHttpError, curl
 from core.pcr_setup import PCR_SOURCE_REVISION
 
 
@@ -36,6 +38,10 @@ REPOSITORIES = {
 LOCAL_PROJECTS = {"pcr", "bhxy2", "nikke", "gakumas", "dotabyss"}
 DOTABYSS_INITIAL_REVISION = "8ec90d7b900b9feaaac35cd78498e928e2e2a067"
 REVISION_PROJECTS = {"pcr", "zzz", "dotabyss"}
+_PUBLIC_RELEASE_ASSETS = {
+    "honkai3": lambda tag: f"Maa_bbb-win-x86_64-{tag}.zip",
+    "genshin": lambda tag: f"BetterGI.Install.{tag.removeprefix('v')}.exe",
+}
 MODE_TEXT = {
     "mfw": "AUTO-MAS 项目更新",
     "maabbb": "Maa_bbb GitHub 正式版（检查乐土补丁）",
@@ -234,18 +240,6 @@ def proxy_env(proxy: str) -> dict:
     return env
 
 
-def curl(url: str, env: dict, *, destination: Path | None = None) -> bytes:
-    arguments = ["curl.exe", "--fail", "--silent", "--show-error", "--location", "--connect-timeout", "12", "--retry", "2"]
-    if destination is None:
-        arguments += ["--max-time", "30", "--max-filesize", "4194304", "--header", "Accept: application/vnd.github+json"]
-    else:
-        arguments += ["--max-time", "1800", "--output", str(destination)]
-    reply = subprocess.run([*arguments, url], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=2000 if destination else 95)
-    if reply.returncode:
-        raise ValueError(f"网络请求失败（curl {reply.returncode}），请检查代理和 GitHub 连接")
-    return reply.stdout
-
-
 def git_value(root: Path, *command: str) -> str:
     try:
         reply = subprocess.run(["git.exe", "-C", str(root), *command], capture_output=True, text=True, timeout=10)
@@ -396,11 +390,41 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     env = proxy_env(proxy or default_proxy(port))
     hub_profiles = {target.script_id for target in targets if target.mode == "hub"}
     maa_profiles = [target for target in targets if target.mode == "maabbb"]
+    api_limit: UpdateHttpError | None = None
+
+    def github_api(path: str) -> dict:
+        nonlocal api_limit
+        if api_limit is not None:
+            raise ValueError(f"本轮 GitHub REST API 已限流，暂缓 {path} · {api_limit}")
+        url = f"https://api.github.com/{path}"
+        try:
+            data = json.loads(curl(url, env))
+        except UpdateHttpError as exc:
+            if exc.rate_limited:
+                api_limit = exc
+            raise
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"GitHub REST API 未返回有效 JSON · {url}") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"GitHub REST API 返回的元数据格式异常 · {url}")
+        return data
 
     @cache
     def remote(game: str) -> dict:
         path = "commits/HEAD" if game in REVISION_PROJECTS else "releases/latest"
-        return json.loads(curl(f"https://api.github.com/repos/{REPOSITORIES[game]}/{path}", env))
+        repo = REPOSITORIES[game]
+        try:
+            return github_api(f"repos/{repo}/{path}")
+        except ValueError as exc:
+            can_fallback = api_limit is not None or (
+                isinstance(exc, UpdateHttpError) and exc.connect < 400
+                and exc.status in (403, 404, 429, 500, 502, 503, 504)
+            )
+            if game not in _PUBLIC_RELEASE_ASSETS or not can_fallback:
+                raise
+            log(f"{repo} · 改用 GitHub 官方发布页读取版本、下载地址和 SHA-256 · {exc}")
+            return public_latest_release(repo, _PUBLIC_RELEASE_ASSETS[game], lambda url: curl(url, env),
+                                         lambda url: curl(url, env, head=True))
 
     @cache
     def maa_tag_source(tag: str) -> bytes:
@@ -425,7 +449,7 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     if action == "check" and any(target.mode == "hub" for target in targets):
         try:
             current = git_value(hub_root, "rev-parse", "HEAD")
-            latest = json.loads(curl(f"https://api.github.com/repos/{HUB_REPO}/commits/main", env))["sha"]
+            latest = github_api(f"repos/{HUB_REPO}/commits/main")["sha"]
             log(f"Daily Clear Hub · 本机 {current[:12] or '未知'} → origin/main {latest[:12]} · "
                 f"{version_state(current, latest, revision=True)}")
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:

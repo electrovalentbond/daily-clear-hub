@@ -137,6 +137,61 @@ class MaintenanceTest(unittest.TestCase):
         self.assertTrue(any("压缩包中的补丁文件有变化" in row.args[0] for row in log.call_args_list))
         sync.assert_not_called()
 
+    def test_rest_rate_limit_uses_official_release_pages_for_both_selected_games(self):
+        targets = [maintenance.Target("honkai3", "h3", "崩坏 3", "maabbb", "v1.13.22"),
+                   maintenance.Target("genshin", "bgi", "原神", "bettergi", source=TOOLS / "BetterGI")]
+        log = Mock()
+        proxy = "http://127.0.0.1:7890"
+        denied = maintenance.UpdateHttpError(
+            "https://api.github.com/repos/miaojiuqing/Maa_bbb/releases/latest", 22, 403, 200,
+            {"x-ratelimit-remaining": "0"},
+        )
+
+        def fallback(repo, asset_name, fetch, head):
+            tag = "v1.13.24" if repo.endswith("Maa_bbb") else "0.68.0"
+            self.assertEqual(fetch(f"https://github.com/{repo}/releases/latest"), b"official page")
+            self.assertEqual(head(f"https://github.com/{repo}/releases/download/{tag}/{asset_name(tag)}"), b"headers")
+            return {"tag_name": tag}
+
+        with (
+            patch.object(maintenance, "discover", return_value=targets),
+            patch.object(maintenance, "curl", side_effect=[denied, b"official page", b"headers", b"official page", b"headers"]) as fetch,
+            patch.object(maintenance, "public_latest_release", side_effect=fallback) as public,
+            patch.object(maintenance, "maabbb_release", return_value=Mock(tag="v1.13.24")) as read_release,
+            patch.object(maintenance, "maintain_maabbb") as maa,
+            patch.object(maintenance, "ensure_profiles_idle"),
+            patch.object(maintenance, "update_bettergi", return_value="0.68.0") as bgi,
+        ):
+            self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
+                            {"proxy": proxy, "selected": [target.id for target in targets]}, log))
+        self.assertEqual([item.args[0] for item in public.call_args_list],
+                         ["miaojiuqing/Maa_bbb", "babalae/better-genshin-impact"])
+        self.assertEqual(sum(item.args[0].startswith("https://api.github.com/") for item in fetch.call_args_list), 1)
+        self.assertTrue(all(item.args[1]["HTTPS_PROXY"] == proxy for item in fetch.call_args_list))
+        self.assertTrue(any("HTTP 403" in item.args[0] for item in log.call_args_list))
+        read_release.assert_called_once_with({"tag_name": "v1.13.24"})
+        maa.assert_called_once()
+        self.assertEqual(bgi.call_args.args[1], {"tag_name": "0.68.0"})
+
+    def test_proxy_authentication_failure_is_reported_without_falling_back(self):
+        target = maintenance.Target("genshin", "bgi", "原神", "bettergi", source=TOOLS / "BetterGI")
+        log = Mock()
+        denied = maintenance.UpdateHttpError(
+            "https://api.github.com/repos/babalae/better-genshin-impact/releases/latest", 56, 0, 407, {},
+        )
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "curl", side_effect=denied),
+            patch.object(maintenance, "public_latest_release") as fallback,
+            patch.object(maintenance, "ensure_profiles_idle"),
+            patch.object(maintenance, "update_bettergi") as bgi,
+        ):
+            self.assertFalse(maintenance.operate("apply", 36163, TOOLS, HUB,
+                             {"proxy": "http://127.0.0.1:7890", "selected": [target.id]}, log))
+        self.assertTrue(any("代理 CONNECT 407" in item.args[0] for item in log.call_args_list))
+        fallback.assert_not_called()
+        bgi.assert_not_called()
+
     def test_check_reports_local_and_remote_revisions_without_mutating(self):
         targets = [
             maintenance.Target("pcr", "pcr", "公主连结", "hub", HUB_SHA),
