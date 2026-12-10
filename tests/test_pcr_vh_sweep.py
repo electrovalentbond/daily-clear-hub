@@ -36,22 +36,35 @@ class BaseTask:
 class VeryHardSweepTests(unittest.TestCase):
     def setUp(self):
         self.ui = Mock()
-        runner = SimpleNamespace(ui=self.ui, layout="map")
+        self.runner = SimpleNamespace(ui=self.ui, layout="map")
         self.hub = Frame(("活动关卡", 557, 202), ("讨伐证交换", 616, 334), ("首领挑战券", 750, 120))
         self.list = Frame(("活动关卡", 557, 202), ("讨伐证交换", 616, 334), ("首领挑战券", 750, 120),
                           ("高难", 739, 282), ("30张来挑战", 868, 282))
+        self.map = Frame(("去前篇", 664, 109), ("高难", 865, 296), ("困难", 888, 83),
+                         ("首领挑战券", 581, 446), ("讨伐证交换", 837, 461))
         self.detail = Frame(("BOSS详情", 120, 45), ("高难", 255, 45), ("击败1只", 755, 372),
                             ("首领挑战券数量", 650, 424), ("取消", 666, 462))
         self.preview = Frame(("扫荡券确认", 478, 142), ("确认", 592, 369), ("取消", 367, 369))
         self.result = Frame(("扫荡结果", 478, 42), ("确认", 477, 479))
-        self.enter = Mock(return_value=runner)
+        self.enter = Mock(return_value=self.runner)
+        self.map_flow = Mock()
+        self.map_flow.return_value.open_hard.return_value = self.map
+        self.run_in_parts = Mock(side_effect=lambda _runner, action: {"当前活动": action("当前活动", {})})
+
+        def is_hub(screen):
+            return screen in (self.hub, self.list)
+
         self.enterContext(patch.dict(sys.modules, {
-            "core.pcr_revival_sweep": SimpleNamespace(enter_active_revival=self.enter),
-            "pcrscript.game_ui.event_layout": SimpleNamespace(legacy_hub=lambda s: s is self.hub or s is self.list),
+            "core.pcr_revival_sweep": SimpleNamespace(
+                enter_active_revival=self.enter, MapHardSweep=self.map_flow, run_in_revival_parts=self.run_in_parts,
+            ),
+            "pcrscript.game_ui.event_layout": SimpleNamespace(
+                legacy_hub=is_hub, event_layout=lambda s: "map" if is_hub(s) or s is self.map else None,
+            ),
             "pcrscript.game_ui.screen": SimpleNamespace(EventUIError=UIError, normalized=lambda text: text),
             "pcrscript.tasks": SimpleNamespace(BaseTask=BaseTask),
-            "pcrscript.tasks.revival_map": SimpleNamespace(RevivalMap=lambda _: SimpleNamespace(hub=lambda: self.hub)),
         }))
+        sys.modules.pop("core.pcr_vh_sweep", None)
         self.sweep = importlib.import_module("core.pcr_vh_sweep")
         self.task = self.sweep.SweepVeryHardBoss(object())
 
@@ -69,14 +82,62 @@ class VeryHardSweepTests(unittest.TestCase):
         self.ui.wait.side_effect = wait
 
     def clicks(self):
-        return [record.args[0].text for record in self.ui.click.call_args_list]
+        return [getattr(record.args[0], "text", record.args[0]) for record in self.ui.click.call_args_list]
 
     def test_scrolls_to_vh_and_submits_once_with_confirmed_cost(self):
-        self.serve([self.list, self.detail], [self.detail, self.preview, self.result, self.result, self.detail, self.hub],
+        self.serve([self.hub, self.list, self.detail],
+                   [self.detail, self.preview, self.result, self.result, self.detail, self.hub],
                    [89, 59, 27])
         self.assertEqual(self.task.run(), {"status": "complete", "swept": 1})
         self.assertEqual(self.clicks(), ["高难", "击败1只", "确认", "确认", "取消"])
         self.ui.swipe.assert_called_once()
+        self.map_flow.assert_not_called()
+
+    def test_map_node_opens_vh_and_returns_to_map_after_receipt(self):
+        self.serve([self.map, self.detail],
+                   [self.detail, self.preview, self.result, self.result, self.detail, self.map],
+                   [178, 148, 27])
+        self.assertEqual(self.task.run(), {"status": "complete", "swept": 1})
+        self.assertEqual(self.clicks(), [(865, 236), "击败1只", "确认", "确认", "取消"])
+        self.ui.swipe.assert_not_called()
+
+    def test_map_node_stops_when_detail_is_not_vh(self):
+        wrong = Frame(("BOSS详情", 120, 45), ("困难", 255, 45), ("击败1只", 755, 372))
+        self.ui.read_region.return_value = wrong
+        self.serve([self.map], [wrong], [])
+        self.assertEqual(self.task.run()["status"], "blocked")
+        self.assertEqual(self.clicks(), [(865, 236)])
+
+    def test_map_without_a_vh_node_checks_the_hub_list(self):
+        self.map.items = [item for item in self.map.items if item.text != "高难"]
+        self.map_flow.return_value.map.hub.return_value = self.list
+        self.serve([self.map], [self.detail], [])
+        self.assertIs(self.task.open_vh(self.runner), self.detail)
+        self.map_flow.return_value.map.hub.assert_called_once_with()
+        self.assertEqual(self.clicks(), ["高难"])
+
+    def test_second_part_requires_a_verified_remaining_attempt(self):
+        self.serve([self.map], [self.detail, self.map], [])
+        report = self.task.sweep_current_part(self.runner, require_daily_counter=True)
+        self.assertEqual(report["status"], "unavailable")
+        self.assertIn("独立剩余次数无法核实", report["reason"])
+        self.assertEqual(self.clicks(), [(865, 236), "取消"])
+
+    def test_split_task_requests_extra_counter_after_a_successful_sweep(self):
+        def run_both(_runner, action):
+            reports = {"后篇": action("后篇", {})}
+            reports["前篇"] = action("前篇", reports)
+            return reports
+
+        self.run_in_parts.side_effect = run_both
+        with patch.object(self.task, "sweep_current_part", side_effect=[
+            {"status": "complete", "swept": 1}, {"status": "unavailable", "reason": "首领今日无可用扫荡"},
+        ]) as sweep:
+            report = self.task.run()
+        self.assertEqual([call.kwargs for call in sweep.call_args_list],
+                         [{"require_daily_counter": False}, {"require_daily_counter": True}])
+        self.assertEqual(report["swept"], 1)
+        self.assertEqual(report["parts"]["前篇"]["status"], "unavailable")
 
     def test_unexpected_cost_blocks_before_spending(self):
         self.serve([self.list], [self.detail], [89, 29, 27])

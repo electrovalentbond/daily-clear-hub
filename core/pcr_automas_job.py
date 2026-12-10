@@ -78,6 +78,9 @@ def main(argv: list[str] | None = None) -> None:
     from pcrscript.run_session import RunSession, daily_result
     from pcrscript.runtime import load_config, print_report, run_script, select_driver, summarize_daily
     from pcrscript.tasks import TimeLimitTask, find_taskclass
+    from core.pcr_revival_parts import install_revival_navigation
+
+    install_revival_navigation()
 
     exit_status = None
     with RunSession("daily"):
@@ -102,8 +105,10 @@ def main(argv: list[str] | None = None) -> None:
             task_class.restore_counter = restore_schedule_counter
         elif task == "campaign_clean":
             from core.pcr_campaign_story import install_campaign_compatibility
+            from core.pcr_revival_campaign import install_revival_campaign
 
             install_campaign_compatibility()
+            install_revival_campaign()
 
         extra = config.get("Extra")
         serial = extra.get("adb_serial") if isinstance(extra, dict) else None

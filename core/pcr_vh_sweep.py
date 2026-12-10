@@ -1,13 +1,12 @@
-"""Sweep one unlocked Very Hard boss in an active legacy-map revival."""
+"""Sweep unlocked Very Hard bosses in the current revival map."""
 
 from __future__ import annotations
 
-from pcrscript.game_ui.event_layout import legacy_hub
+from pcrscript.game_ui.event_layout import event_layout, legacy_hub
 from pcrscript.game_ui.screen import EventUIError, normalized
 from pcrscript.tasks import BaseTask
-from pcrscript.tasks.revival_map import RevivalMap
 
-from core.pcr_revival_sweep import enter_active_revival
+from core.pcr_revival_sweep import MapHardSweep, enter_active_revival
 
 
 VH = r"高难(?:度)?|非常困难|VERYHARD"
@@ -18,6 +17,7 @@ SWEEP_RESULT = r"扫荡结果|扫荡券使用结果|扫荡完成"
 BOSS_TICKET_COST = 30
 VH_BADGE = (170, 22, 425, 72)
 BOSS_PANE = (675, 135, 940, 307)
+MAP_BOSS_LABELS = (0, 120, 960, 380)
 TICKET_BEFORE = (831, 412, 875, 439)
 TICKET_AFTER = (884, 412, 928, 439)
 SWEEP_TICKETS = (795, 318, 855, 345)
@@ -67,7 +67,11 @@ def boss_detail(screen):
 
 
 def result_button(screen):
-    return high_confidence(screen, r"全部跳过|跳过完毕|跳过|确认|关闭|下一步|OK", (375, 400, 945, 530))
+    return high_confidence(screen, r"全部跳过|跳过完毕|跳过|确认|确定|关闭|下一步|OK", (375, 400, 945, 530))
+
+
+def revival_page(screen):
+    return not (boss_detail(screen) or confirmation(screen) or result(screen)) and event_layout(screen) == "map"
 
 
 def close_detail(ui, screen):
@@ -75,16 +79,13 @@ def close_detail(ui, screen):
     if not cancel:
         raise EventUIError("首领详情关闭按钮无法识别")
     ui.click(cancel)
-    ui.wait(legacy_hub, "返回复刻首领列表", timeout=8)
+    ui.wait(revival_page, "返回复刻首领列表或活动地图", timeout=8)
 
 
 class SweepVeryHardBoss(BaseTask):
-    def open_vh(self, runner):
-        ui = runner.ui
-        screen = RevivalMap(runner).hub()
-        # The old hub contains its own vertical list of bosses. Keep the drag
-        # inside it so it can never land on an event-stage or exchange button.
-        for i in range(4):
+    def open_from_hub(self, ui, screen):
+        # Keep scrolling inside the boss list and away from other cards.
+        for index in range(4):
             if not legacy_hub(screen):
                 raise EventUIError("未核实复刻活动首领列表")
             if name := high_confidence(screen, VH, BOSS_PANE):
@@ -94,9 +95,29 @@ class SweepVeryHardBoss(BaseTask):
                         raise EventUIError("高难首领列表的挑战券消耗与旧版扫荡规则不符")
                 ui.click(name)
                 return self.wait_detail(ui)
-            if i < 3:
+            if index < 3:
                 ui.swipe((820, 285), (820, 145), duration=400)
                 screen = ui.capture()
+        return None
+
+    def open_vh(self, runner):
+        ui = runner.ui
+        screen = ui.capture()
+        scanned_hub = legacy_hub(screen)
+        if scanned_hub and (detail := self.open_from_hub(ui, screen)) is not None:
+            return detail
+
+        hard = MapHardSweep(runner)
+        screen = hard.open_hard()
+        if not revival_page(screen) or legacy_hub(screen):
+            raise EventUIError("未核实复刻困难地图")
+        if name := high_confidence(screen, VH, MAP_BOSS_LABELS):
+            # The difficulty tag is below the tappable boss node.
+            x, y = name.center
+            ui.click((x, y - 60))
+            return self.wait_detail(ui)
+        if not scanned_hub:
+            return self.open_from_hub(ui, hard.map.hub())
         return None
 
     @staticmethod
@@ -124,7 +145,7 @@ class SweepVeryHardBoss(BaseTask):
             if result(screen):
                 ui.click(result_button(screen))
                 screen = ui.capture()
-        screen = ui.wait(lambda frame: not result(frame) and (legacy_hub(frame) or boss_detail(frame)),
+        screen = ui.wait(lambda frame: revival_page(frame) or (not result(frame) and boss_detail(frame)),
                          "收起高难扫荡回执", timeout=10)
         if boss_detail(screen):
             close_detail(ui, screen)
@@ -134,6 +155,29 @@ class SweepVeryHardBoss(BaseTask):
         runner = enter_active_revival(self.robot)
         if runner is None:
             return {"status": "unavailable", "reason": "当前没有可进入的复刻活动"}
+
+        from core.pcr_revival_sweep import run_in_revival_parts
+
+        def sweep_part(_part, previous):
+            return self.sweep_current_part(
+                runner, require_daily_counter=any(report.get("swept") for report in previous.values()),
+            )
+
+        reports = run_in_revival_parts(runner, sweep_part)
+        if "当前活动" in reports:
+            return reports["当前活动"]
+        swept = sum(report.get("swept", 0) for report in reports.values())
+        for report in reports.values():
+            if report["status"] not in {"complete", "already_complete", "unavailable"}:
+                return {**report, "swept": swept, "parts": reports}
+        if swept:
+            return {"status": "complete", "swept": swept, "parts": reports}
+        if any(report["status"] == "already_complete" for report in reports.values()):
+            return {"status": "already_complete", "parts": reports}
+        reason = "；".join(f"{part} {report['reason']}" for part, report in reports.items() if report.get("reason"))
+        return {"status": "unavailable", "reason": reason, "parts": reports}
+
+    def sweep_current_part(self, runner, *, require_daily_counter=False):
         ui = runner.ui
         if runner.layout != "map":
             return {"status": "unavailable", "reason": "当前活动不是带首领挑战券的旧版复刻地图"}
@@ -142,10 +186,14 @@ class SweepVeryHardBoss(BaseTask):
         try:
             screen = self.open_vh(runner)
             if screen is None:
-                return {"status": "unavailable", "reason": "本期列表未发现高难首领"}
-            if remaining_today(screen) == 0:
+                return {"status": "unavailable", "reason": "当前复刻页面未发现高难首领"}
+            remaining = remaining_today(screen)
+            if remaining == 0:
                 close_detail(ui, screen)
                 return {"status": "already_complete"}
+            if require_daily_counter and remaining != 1:
+                close_detail(ui, screen)
+                return {"status": "unavailable", "reason": "已有一篇完成高难首领扫荡，另一篇的独立剩余次数无法核实"}
             button = high_confidence(screen, SWEEP_ONE, (700, 330, 820, 412))
             if button is None or not screen.blue_button(button):
                 close_detail(ui, screen)

@@ -3,7 +3,7 @@ import re
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 class EventUIError(RuntimeError):
@@ -12,7 +12,7 @@ class EventUIError(RuntimeError):
 
 class Frame:
     def __init__(self, *rows):
-        self.items = [SimpleNamespace(text=text, center=(x, y)) for text, x, y in rows]
+        self.items = [SimpleNamespace(text=text, center=(x, y), score=.99) for text, x, y in rows]
 
     def find(self, pattern, roi=(0, 0, 960, 540), exact=False):
         search = re.fullmatch if exact else re.search
@@ -27,6 +27,11 @@ class Frame:
         x1, y1, x2, y2 = roi
         return " ".join(item.text for item in self.items
                         if x1 <= item.center[0] <= x2 and y1 <= item.center[1] <= y2)
+
+    def all(self, pattern, roi):
+        x1, y1, x2, y2 = roi
+        return [item for item in self.items if x1 <= item.center[0] <= x2 and y1 <= item.center[1] <= y2
+                and re.search(pattern, item.text)]
 
     def blue_button(self, item):
         return item is not None
@@ -106,3 +111,34 @@ class PCRRevivalSweepTest(unittest.TestCase):
         with self.assertRaisesRegex(EventUIError, "停止消费"):
             self.flow.settle("1-3", 0)
         self.assertEqual([call.args[0].text for call in self.ui.click.call_args_list], ["取消"])
+
+    def test_reads_map_number_in_a_tight_crop_anchored_to_attempt_badge(self):
+        initial = Frame()
+        enlarged = Frame(("3/3", 126, 190), ("1-5", 666, 357))
+        self.ui.read_region.side_effect = [enlarged, Frame(("1-1", 71, 249))]
+        label = self.sweep.map_stage_label(self.ui, initial, "1-1")
+        self.assertEqual(label.center, (71, 249))
+        self.assertEqual(self.ui.read_region.call_args_list, [
+            call(initial, self.sweep.MAP_LABELS, classify=False),
+            call(initial, (44, 234, 104, 269), classify=False),
+        ])
+        self.ui.click.assert_not_called()
+
+    def test_split_starts_on_visible_part_and_does_not_switch_after_block(self):
+        screen = Frame()
+        self.ui.last = self.ui.capture.return_value = screen
+        complete = {"status": "complete", "swept": 1}
+        blocked = {"status": "blocked", "reason": "未核实回执"}
+        switch = Mock()
+        module = SimpleNamespace(current_part=lambda frame: "后篇", switch_part=switch)
+        with patch.dict(sys.modules, {"core.pcr_revival_parts": module}):
+            action = Mock(side_effect=[complete, blocked])
+            parts = self.sweep.run_in_revival_parts(self.runner, action)
+            self.assertEqual(parts, {"后篇": complete, "前篇": blocked})
+            self.assertEqual(action.call_args_list, [call("后篇", {}), call("前篇", {"后篇": complete})])
+            switch.assert_called_once_with(self.runner, screen, "前篇")
+            self.assertEqual(self.sweep.summarize_revival_parts(parts)["pending"], ["前篇：未核实回执"])
+
+            switch.reset_mock()
+            self.assertEqual(self.sweep.run_in_revival_parts(self.runner, Mock(return_value=blocked)), {"后篇": blocked})
+            switch.assert_not_called()

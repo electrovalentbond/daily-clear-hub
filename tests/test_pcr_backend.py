@@ -245,6 +245,7 @@ class TestPCRIndividualJob(unittest.TestCase):
                 )
                 modules = {
                     module: SimpleNamespace(**{class_name: task_class}),
+                    "core.pcr_revival_parts": SimpleNamespace(install_revival_navigation=Mock()),
                     "pcrscript.driver": SimpleNamespace(ADBDriver=ADBDriver),
                     "pcrscript.run_session": SimpleNamespace(RunSession=lambda _: nullcontext(), daily_result=Mock()),
                     "pcrscript.runtime": runtime,
@@ -283,6 +284,7 @@ class TestPCRIndividualJob(unittest.TestCase):
             summarize_daily=Mock(),
         )
         modules = {
+            "core.pcr_revival_parts": SimpleNamespace(install_revival_navigation=Mock()),
             "pcrscript.driver": SimpleNamespace(ADBDriver=ADBDriver),
             "pcrscript.run_session": SimpleNamespace(RunSession=failed_session, daily_result=Mock()),
             "pcrscript.runtime": runtime,
@@ -325,6 +327,7 @@ class TestPCRIndividualJob(unittest.TestCase):
                     summarize_daily=Mock(return_value=unavailable),
                 )
                 modules = {
+                    "core.pcr_revival_parts": SimpleNamespace(install_revival_navigation=Mock()),
                     "pcrscript.driver": SimpleNamespace(ADBDriver=ADBDriver),
                     "pcrscript.run_session": SimpleNamespace(
                         RunSession=Mock(return_value=nullcontext()), daily_result=result_writer,

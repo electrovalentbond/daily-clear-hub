@@ -50,8 +50,65 @@ def enter_active_revival(robot):
     return runner
 
 
+VERIFIED_STATUSES = frozenset({"complete", "already_complete", "unavailable"})
+
+
+def run_in_revival_parts(runner, action):
+    """Run on the visible part first, then switch once and recheck the other part."""
+    from core.pcr_revival_parts import current_part, switch_part
+
+    screen = runner.ui.last if runner.ui.last is not None else runner.ui.capture()
+    first = current_part(screen)
+    if first is None:
+        return {"当前活动": action("当前活动", {})}
+    second = "后篇" if first == "前篇" else "前篇"
+    runner.log(f"识别到分篇复刻，先处理{first}")
+    reports = {first: action(first, {})}
+    if reports[first]["status"] in VERIFIED_STATUSES:
+        runner.check_deadline()
+        switch_part(runner, runner.ui.capture(), second)
+        runner.log(f"已切换至复刻{second}")
+        reports[second] = action(second, reports.copy())
+    return reports
+
+
+def summarize_revival_parts(parts):
+    statuses = {report["status"] for report in parts.values()}
+    reasons = [f"{part}：{reason}" for part, report in parts.items()
+               for reason in (report.get("pending") or [report.get("reason")]) if reason]
+    if statuses - VERIFIED_STATUSES:
+        status = "partial"
+    elif "complete" in statuses:
+        status = "complete"
+    elif "already_complete" in statuses:
+        status = "already_complete"
+    else:
+        status = "unavailable"
+    return {"status": status, "parts": parts, "pending": reasons}
+
+
 def stage_title(screen, name):
     return screen.find(rf"(?:活动关卡|关卡)?{re.escape(name)}(?:\D.*)?", DETAIL_TITLE, exact=True)
+
+
+def map_stage_label(ui, screen, name):
+    pattern = re.escape(name)
+    if label := screen.find(pattern, MAP_LABELS, exact=True):
+        return label
+    enlarged = ui.read_region(screen, MAP_LABELS, classify=False)
+    if label := enlarged.find(pattern, MAP_LABELS, exact=True):
+        return label
+    # The attempts badge remains legible even when the white outlined stage
+    # number merges with the map. Read just the number below and left of it.
+    for badge in enlarged.all(r"^[0-3]/3$", MAP_LABELS):
+        x, y = badge.center
+        roi = (max(0, x - 82), y + 44, x - 22, min(y + 79, 468))
+        if roi[0] >= roi[2] or roi[1] >= roi[3]:
+            continue
+        label = ui.read_region(screen, roi, classify=False).find(pattern, roi, exact=True)
+        if label and label.score >= .90:
+            return label
+    return None
 
 
 def sweep_count(screen):
@@ -93,12 +150,10 @@ class MapHardSweep:
 
     def stage(self, name):
         screen = self.open_hard()
-        pattern = re.escape(name)
         # Most legacy maps expose all five hard nodes at once. Check both
         # directions when a prior task or an event animation shifted the map.
         for shift in (1, -1, -1, 0):
-            label = (screen.find(pattern, MAP_LABELS, exact=True)
-                     or self.ui.read_region(screen, MAP_LABELS).find(pattern, MAP_LABELS, exact=True))
+            label = map_stage_label(self.ui, screen, name)
             if label:
                 self.ui.click((label.center[0], label.center[1] - 55))
                 detail = self.ui.wait(
@@ -254,19 +309,28 @@ class SweepRevivalHard(BaseTask):
         if runner.layout == "list":
             self.report_progress("扫荡列表式复刻困难关卡")
             already_complete = HardSweep(runner).run() is True
+            pending = runner.report["pending"]
+            if pending:
+                runner.report["status"] = ("unavailable" if all(
+                    "体力不足以完成困难批量扫荡" in reason for reason in pending) else "partial")
+            else:
+                runner.report["status"] = "already_complete" if already_complete else "complete"
         else:
-            already_complete = not MapHardSweep(runner).run()
-        report = runner.report
-        if (skipped := report.get("sweep_skipped")):
-            done = sum(report["sweep_counts"].values())
-            report["status"] = "unavailable"
-            report["reason"] = f"已扫荡 {done} 次；" + "；".join(f"{name} {why}" for name, why in skipped.items())
-        elif report["pending"] and all("体力不足以完成困难批量扫荡" in reason for reason in report["pending"]):
-            report["status"] = "unavailable"
-        elif report["pending"]:
-            report["status"] = "partial"
-            return report
-        else:
-            report["status"] = "already_complete" if already_complete else "complete"
-        ToHomePage(self.robot).run(timeout=60)
-        return report
+            parts = run_in_revival_parts(runner, lambda _part, _previous: sweep_map_part(runner))
+            runner.report.update(parts.get("当前活动") or summarize_revival_parts(parts))
+        if runner.report["status"] in VERIFIED_STATUSES:
+            ToHomePage(self.robot).run(timeout=60)
+        return runner.report
+
+
+def sweep_map_part(runner):
+    runner.report.pop("sweep_skipped", None)
+    swept = MapHardSweep(runner).run()
+    counts = runner.report.pop("sweep_counts")
+    skips = runner.report.pop("sweep_skipped", {})
+    result = {"status": "complete" if swept else "already_complete", "sweep_counts": counts}
+    if skips:
+        result.update(status="unavailable", sweep_skipped=skips, reason=(
+            f"已扫荡 {sum(counts.values())} 次；" + "；".join(f"{name} {why}" for name, why in skips.items())
+        ))
+    return result
