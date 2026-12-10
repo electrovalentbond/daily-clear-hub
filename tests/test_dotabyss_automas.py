@@ -1213,7 +1213,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                         self.assertEqual(claims.claim_missions(ui), "done")
                         self.assertEqual(device.click.call_args_list, [call(1128, 563), call(1128, 563), call(640, 510)])
 
-    def test_mirror_corridor_claims_activity_missions_after_spending_or_running_out_of_stamina(self):
+    def test_battle_event_claims_activity_missions_after_spending_or_running_out_of_stamina(self):
         try:
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
                 from battles import event
@@ -1228,9 +1228,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 stages = [stage, None] if spend else [None]
                 amounts = [50, 10] if spend else [10]
                 with (
-                    patch.object(event, "_open_corridor", return_value=available),
-                    patch.object(event, "_open_stages"),
-                    patch.object(event, "read_number", side_effect=amounts),
+                    patch.object(event, "_open_battle_event", return_value=object() if available else None),
+                    patch.object(event, "_event_stamina", side_effect=amounts),
                     patch.object(event, "_pick_stamina_stage", side_effect=stages),
                     patch.object(event, "_run_stage", actions.spend),
                     patch.object(event, "_settle_event", actions.settle),

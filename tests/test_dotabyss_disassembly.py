@@ -84,9 +84,9 @@ class TestDotAbyssDisassembly(unittest.TestCase):
                 ui.home()
 
     def test_event_preflight_reads_the_page_after_disassembly(self):
-        corridor = self.frame(("event_header", 108, 24))
-        ui = self.replay((self.confirmation(), (743, 650)), (corridor, None))
-        self.assertTrue(self.event._open_corridor(ui))
+        quest = self.frame(("common_adventures", 107, 21))
+        ui = self.replay((self.confirmation(), (743, 650)), (quest, None))
+        self.assertIsNone(self.event._open_battle_event(ui))
 
     def test_exploration_handles_disassembly_before_or_after_a_swipe(self):
         source = self.frame(("exploration_list", 107, 23), ("exploration_reward_label", 482, 99))

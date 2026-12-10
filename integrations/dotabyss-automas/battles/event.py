@@ -1,20 +1,24 @@
-"""Spend existing stamina and collect Mirror Corridor event mission rewards."""
+"""Find the first battle event, spend existing stamina, and claim its missions."""
 
 import cv2
 import numpy as np
 
 from .claims import _bulk_controls, _claim_all, _gold_button
-from .common import ADVENTURES_TITLE, BACK_BUTTON, CLAIM_NEXT, REWARD_TAP, BattleError, template
+from .common import ADVENTURES_TITLE, BACK_BUTTON, CLAIM_NEXT, REWARD_TAP, WAIT_FOR_POPUP, BattleError, template
+from .event_detail import story_detail_balance_regions, story_skip_confirm
+from .event_guide import event_guide_button, event_guide_visible
+from .event_stages import (
+    STORY_COST_ICON, STORY_COSTS, STORY_STAMINA, story_event, story_hard_evidence, story_hard_row, story_hard_tab,
+)
 from .numbers import read_number
 
 
 EVENT_TITLE = (98, 14, 153, 52)
-CAROUSEL = (590, 450, 591, 132)
 CAROUSEL_DOTS = (745, 578, 282, 40)
 BANNER_DATES = ((598, 554, 80, 25), (905, 554, 80, 25))
 CAROUSEL_NEXT = (1180, 480, 65, 65)
 CAROUSEL_PREVIOUS = (530, 480, 65, 65)
-EVENT_TAB = (871, 76, 182, 43)
+EVENT_TAB = (860, 70, 205, 52)
 STAMINA = (435, 21, 115, 24)
 STAGE_COSTS = (1124, 121, 102, 555)
 DETAIL_TITLE = (550, 26, 184, 47)
@@ -66,12 +70,55 @@ def _corridor_visible(ui, frame):
     return ui.find_bright("event_header", frame, region=EVENT_TITLE)
 
 
+def _event_visible(ui, frame):
+    return not event_guide_visible(ui, frame) and (story_event(ui, frame) or _corridor_visible(ui, frame))
+
+
 def _active_page_x(ui, frame):
     if _quest_visible(ui, frame):
         current = ui.find_bright("event_page_active", frame, region=CAROUSEL_DOTS)
         if current:
             return current[0] + current[2] // 2
     return None
+
+
+def _idle_pages(ui, frame):
+    return [x + width // 2 for x, _, width, _ in
+            _positions(ui, "event_page_idle", frame, CAROUSEL_DOTS, axis=0, threshold=.85)]
+
+
+def _carousel_move(ui, source_x, *, right):
+    name, region = ("event_carousel_next", CAROUSEL_NEXT) if right else ("event_carousel_previous", CAROUSEL_PREVIOUS)
+
+    def on_source(frame):
+        current_x = _active_page_x(ui, frame)
+        return current_x is not None and abs(current_x - source_x) <= 4
+
+    def arrow(frame):
+        if on_source(frame):
+            return ui.find_bright(name, frame, region=region)
+        return None
+
+    def moved(frame):
+        current_x = _active_page_x(ui, frame)
+        return current_x is not None and abs(current_x - source_x) > 4
+
+    try:
+        return ui.navigate(arrow, moved, description="切换活动轮播页", timeout=7,
+                           offsets=((0, 0), (0, 8), (0, -8)))
+    except BattleError as exc:
+        if exc.status != "wrong_scene":
+            raise
+        frame = ui.read_scene()
+        if moved(frame):
+            return frame
+        if not on_source(frame):
+            raise
+        if not any((x - source_x) * (1 if right else -1) > 4 for x in _idle_pages(ui, frame)):
+            return None
+        start, end = (1070, 690) if right else (690, 1070)
+        ui.swipe(start, 512, end, 512)
+        return ui.navigate(lambda _: None, moved, description="滑动活动轮播页", timeout=5)
 
 
 def _switch_carousel_page(ui, target_x):
@@ -83,41 +130,41 @@ def _switch_carousel_page(ui, target_x):
         delta = target_x - source_x
         if abs(delta) <= 4:
             return frame
-        if delta > 0:
-            name, region = "event_carousel_next", CAROUSEL_NEXT
-        else:
-            name, region = "event_carousel_previous", CAROUSEL_PREVIOUS
-
-        def arrow(frame):
-            current_x = _active_page_x(ui, frame)
-            if current_x is not None and abs(current_x - source_x) <= 4:
-                return ui.find_bright(name, frame, region=region)
-            return None
-
-        def moved(frame):
-            current_x = _active_page_x(ui, frame)
-            return current_x is not None and abs(current_x - source_x) > 4
-
-        frame = ui.navigate(arrow, moved, description="活动轮播下一页", offsets=((0, 0), (0, 8), (0, -8)))
+        frame = _carousel_move(ui, source_x, right=delta > 0)
+        if frame is None:
+            break
     raise BattleError("无法切换活动轮播页", status="wrong_scene")
 
 
-def _inspect_banner(ui, find_banner):
-    def back(frame):
-        if not _quest_visible(ui, frame):
-            return ui.find_bright("common_back", frame, region=BACK_BUTTON)
-        return None
+def _first_carousel_page(ui, frame):
+    active = _active_page_x(ui, frame)
+    if active is None:
+        if not (_idle_pages(ui, frame) or ui.find_bright("event_carousel_next", frame, region=CAROUSEL_NEXT)
+                or ui.find_bright("event_carousel_previous", frame, region=CAROUSEL_PREVIOUS)):
+            return None
+        frame = ui.navigate(lambda _: None, lambda frame: _active_page_x(ui, frame),
+                            description="当前活动轮播页码", timeout=5)
+        active = _active_page_x(ui, frame)
 
-    frame = ui.navigate(
-        lambda frame: find_banner(frame) if _quest_visible(ui, frame) else None,
-        lambda frame: _corridor_visible(ui, frame) or back(frame),
-        description="活动横幅页面",
-        offsets=((0, 0), (18, 0), (-18, 0)),
-    )
-    if _corridor_visible(ui, frame):
-        return True
-    ui.navigate(back, lambda frame: _quest_visible(ui, frame), description="任务选择页")
-    return False
+    for _ in range(10):
+        frame = _carousel_move(ui, active, right=False)
+        if frame is None:
+            return active
+        previous = _active_page_x(ui, frame)
+        if previous > active:
+            # A carousel that wraps from the first page to the last must wrap back on Next.
+            frame = _carousel_move(ui, previous, right=True)
+            if frame is not None and abs(_active_page_x(ui, frame) - active) <= 4:
+                return active
+            break
+        active = previous
+    raise BattleError("无法确认活动轮播首页", status="wrong_scene")
+
+
+def _event_back(ui, frame):
+    if not _quest_visible(ui, frame) and not event_guide_visible(ui, frame):
+        return ui.find_bright("common_back", frame, region=BACK_BUTTON)
+    return None
 
 
 def _dated_banner(ui, frame, region, target_x):
@@ -128,53 +175,120 @@ def _dated_banner(ui, frame, region, target_x):
     date_label = ui.find("event_banner_period", frame, region=region)
     if date_label:
         return date_label[0] + 35, date_label[1] - 83, 130, 53
-    return None
+    return ui.find("event_banner_mirror", frame, region=(region[0] - 8, 450, 280, 132))
 
 
-def _open_corridor(ui):
-    if _corridor_visible(ui, ui.read_scene()):
-        return True
+def _open_battle_event(ui):
     ui.adventures()
     frame = ui.read_scene()
-    # 当前镜影回廊横幅可直接定位。若换了新横幅，则用活动页左上角的标题确认。
-    def mirror_banner(frame):
-        return ui.find("event_banner_mirror", frame, region=CAROUSEL)
-
-    if mirror_banner(frame):
-        if _inspect_banner(ui, mirror_banner):
-            return True
-        frame = ui.read_scene()
-
-    active = ui.find("event_page_active", frame, region=CAROUSEL_DOTS)
-    idle = _positions(ui, "event_page_idle", frame, CAROUSEL_DOTS, axis=0)
-    dots = [box[0] + box[2] // 2 for box in idle]
-    if active:
-        dots.insert(0, active[0] + active[2] // 2)
-    for target_x in dots or [None]:
+    target_x = _first_carousel_page(ui, frame)
+    for _ in range(10):
         for date_region in BANNER_DATES:
             frame = _switch_carousel_page(ui, target_x) if target_x is not None else ui.read_scene()
-            def find_banner(frame):
-                return _dated_banner(ui, frame, date_region, target_x)
 
-            if find_banner(frame) and _inspect_banner(ui, find_banner):
-                return True
-    return False
+            def find_banner(frame):
+                if _quest_visible(ui, frame):
+                    return _dated_banner(ui, frame, date_region, target_x)
+                return None
+
+            if not find_banner(frame):
+                continue
+            opened = ui.navigate(find_banner, lambda frame: _event_back(ui, frame), description="活动横幅页面",
+                                 offsets=((0, 0), (18, 0), (-18, 0)))
+            stages = _inspect_stages(ui, opened)
+            if stages is not None:
+                return stages
+            ui.navigate(lambda frame: _event_back(ui, frame), lambda frame: _quest_visible(ui, frame),
+                        description="返回任务选择页以检查下一个活动")
+        if target_x is None:
+            return None
+        # An event badge can cover the idle dots. Use the live active dot to discover each next page.
+        _switch_carousel_page(ui, target_x)
+        frame = _carousel_move(ui, target_x, right=True)
+        if frame is None:
+            return None
+        next_x = _active_page_x(ui, frame)
+        if next_x is None or next_x <= target_x + 4:
+            return None
+        target_x = next_x
+    raise BattleError("活动轮播超过可检查页数", status="wrong_scene")
 
 
 def _stage_tab(ui, frame):
-    if _corridor_visible(ui, frame):
+    if _event_visible(ui, frame):
         return ui.find_bright("event_stage_tab_active", frame, region=EVENT_TAB)
     return None
 
 
-def _open_stages(ui):
-    def inactive_tab(frame):
-        if _corridor_visible(ui, frame):
-            return ui.find("event_stage_tab_idle", frame, region=EVENT_TAB)
+def _stage_tab_button(ui, frame):
+    if _event_visible(ui, frame):
+        return ui.find("event_stage_tab_idle", frame, region=EVENT_TAB)
+    return None
+
+
+def _mission_button(ui, frame):
+    return (ui.find_bright("story_event_mission_entry", frame, region=MISSION_ENTRY)
+            or ui.find_bright("event_mission_entry", frame, region=MISSION_ENTRY))
+
+
+def _inspect_stages(ui, frame):
+    if not _event_visible(ui, frame):
+        return None
+    try:
+        ui.navigate(lambda _: None, lambda frame: _stage_tab(ui, frame) or _stage_tab_button(ui, frame),
+                    description="活动关卡入口", timeout=6)
+    except BattleError as exc:
+        if exc.status == "wrong_scene":
+            return None
+        raise
+    frame = ui.navigate(lambda frame: _stage_tab_button(ui, frame), lambda frame: _stage_tab(ui, frame),
+                        description="活动关卡页签", offsets=((0, 0), (-38, 0), (38, 0)))
+    if _corridor_visible(ui, frame):
+        return frame
+
+    def hard_tab(frame):
+        if _stage_tab(ui, frame) and _mission_button(ui, frame):
+            return story_hard_tab(ui, frame)
         return None
 
-    return ui.navigate(inactive_tab, lambda frame: _stage_tab(ui, frame), description="镜影回廊活动关卡页签",
-                       offsets=((0, 0), (-38, 0), (38, 0)))
+    try:
+        ui.navigate(lambda _: None, hard_tab, description="活动困难难度入口", timeout=6)
+    except BattleError as exc:
+        if exc.status == "wrong_scene":
+            return None
+        raise
+
+    def select_hard(frame):
+        tab = hard_tab(frame)
+        if tab and not tab[1]:
+            return tab[0]
+        return None
+
+    def hard_stages(frame):
+        return hard_tab(frame) and story_hard_evidence(ui, frame)
+
+    ui.navigate(select_hard, lambda frame: (tab := hard_tab(frame)) and tab[1], description="活动困难难度")
+    try:
+        return ui.navigate(lambda _: None, hard_stages, description="活动困难体力关卡", timeout=6)
+    except BattleError as exc:
+        if exc.status == "wrong_scene":
+            return None
+        raise
+
+
+def _stamina_stages(ui, frame):
+    if _stage_tab(ui, frame):
+        if _corridor_visible(ui, frame):
+            return True
+        tab = story_hard_tab(ui, frame)
+        return bool(tab and tab[1])
+    return False
+
+
+def _event_stamina(ui, frame):
+    if story_event(ui, frame):
+        return _stamina_amount(frame, STORY_STAMINA, fraction=True, cutoff=.62)
+    return _stamina_amount(frame, STAMINA, fraction=True)
 
 
 def _stamina_amount(frame, region, *, fraction=False, cutoff=None):
@@ -190,17 +304,28 @@ def _stamina_amount(frame, region, *, fraction=False, cutoff=None):
 
 
 def _pick_stamina_stage(ui, frame, stamina):
+    story = story_event(ui, frame)
+    icon_name, region = (STORY_COST_ICON, STORY_COSTS) if story else ("event_row_stamina", STAGE_COSTS)
     candidates = []
-    for x, y, w, h in _positions(ui, "event_row_stamina", frame, STAGE_COSTS, axis=1):
-        blue, green, red = frame[y - 12, x - 8]
-        if blue > 95 or green < 140 or red < 210:
-            continue
-        cost = read_number(frame, (x + w, y - 3, 1217 - x - w, h + 4))
+    for icon in _positions(ui, icon_name, frame, region, axis=1):
+        x, y, w, h = icon
+        if story:
+            row = story_hard_row(ui, frame, icon)
+            if not row:
+                continue
+            cleared, click_x, click_y = row
+            cost = read_number(frame, (x + w, y - 3, 1217 - x - w, h + 7), min_height=10, cutoff=.62)
+        else:
+            blue, green, red = frame[y - 12, x - 8]
+            if blue > 95 or green < 140 or red < 210:
+                continue
+            cleared = bool(ui.find("event_clear", frame, region=(665, y - 72, 118, 38)))
+            click_x, click_y = x + w, y - 9
+            cost = read_number(frame, (x + w, y - 3, 1217 - x - w, h + 4))
         if cost is None:
-            raise BattleError("无法核对镜影回廊关卡的体力消耗")
+            raise BattleError("无法核对活动关卡的体力消耗")
         if 0 < cost <= stamina:
-            clear = ui.find("event_clear", frame, region=(665, y - 72, 118, 38))
-            candidates.append((bool(clear), x + w, y - 9, cost))
+            candidates.append((cleared, click_x, click_y, cost))
     return max(candidates, key=lambda stage: (stage[0], -stage[2] if stage[0] else stage[2]), default=None)
 
 
@@ -221,12 +346,12 @@ def _settle_event(ui, previous_stamina):
         return None
 
     def spent(frame):
-        if not _stage_tab(ui, frame):
+        if not _stamina_stages(ui, frame):
             return False
-        stamina = _stamina_amount(frame, STAMINA, fraction=True)
+        stamina = _event_stamina(ui, frame)
         return stamina is not None and stamina < previous_stamina
 
-    return ui.navigate(close_result, spent, description="镜影回廊结果和扣除后的体力", timeout=25)
+    return ui.navigate(close_result, spent, description="活动结果和扣除后的体力", timeout=25)
 
 
 def _balances(frame, regions, *, cutoff=0.70):
@@ -237,9 +362,11 @@ def _balances(frame, regions, *, cutoff=0.70):
 
 
 def _detail_balances(ui, frame, cost):
-    if not (_detail_visible(ui, frame) and ui.find("event_detail_stamina", frame, region=DETAIL_COST)):
+    if not _detail_visible(ui, frame):
         return None
-    balances = _balances(frame, DETAIL_BALANCES)
+    regions = (DETAIL_BALANCES if ui.find("event_detail_stamina", frame, region=DETAIL_COST)
+               else story_detail_balance_regions(ui, frame))
+    balances = _balances(frame, regions) if regions else None
     if balances and balances[0] - balances[1] == cost:
         return balances
     return None
@@ -262,10 +389,12 @@ def _skip_counts(ui, frame):
     second = slash[0] + slash[2]
     if second >= 756:
         return None
-    selected = read_number(frame, (first, 239, slash[0] - first, 24), cutoff=0.75, min_height=9)
-    maximum = read_number(frame, (second, 242, 756 - second, 22), cutoff=0.75, min_height=9)
-    if selected and maximum and selected <= maximum:
-        return selected, maximum
+    left, right = (first, 239, slash[0] - first, 24), (second, 242, 756 - second, 22)
+    for cutoff in (.75, .60):
+        selected = read_number(frame, left, cutoff=cutoff, min_height=9)
+        maximum = read_number(frame, right, cutoff=cutoff, min_height=9)
+        if selected and maximum and selected <= maximum:
+            return selected, maximum
     return None
 
 
@@ -275,7 +404,8 @@ def _skip_spend(ui, frame, cost):
         return None
     x, y, width, height = SKIP_UNIT_PRICE
     # 单次体力消耗是浅底深字，反色后读取完整数值。
-    unit_price = read_number(255 - frame[y:y + height, x:x + width], (0, 0, width, height), min_height=10)
+    unit_price = read_number(255 - frame[y:y + height, x:x + width], (0, 0, width, height),
+                             min_height=10, cutoff=.70)
     if unit_price != cost:
         return None
     expected_spend = counts[0] * cost
@@ -313,12 +443,12 @@ def _sweep_stage(ui, cost):
         counts = _skip_counts(ui, frame)
         return counts is not None and counts[0] == counts[1]
 
-    ui.navigate(open_skip, lambda frame: _skip_visible(ui, frame), description="镜影回廊体力跳过弹窗",
+    ui.navigate(open_skip, lambda frame: _skip_visible(ui, frame), description="活动体力跳过弹窗",
                 offsets=((0, 0), (-34, 0), (34, 0)))
     ui.navigate(max_button, maximum_selected,
-                description="镜影回廊最大跳过次数", offsets=((0, 0), (-8, 0), (8, 0)))
+                description="活动最大跳过次数", offsets=((0, 0), (-8, 0), (8, 0)))
     frame = ui.navigate(lambda _: None, lambda frame: _skip_spend(ui, frame, cost),
-                        description="镜影回廊最大跳过次数的体力扣除", timeout=6)
+                        description="活动最大跳过次数的体力扣除", timeout=6)
     selected = _skip_spend(ui, frame, cost)
 
     def confirm(frame):
@@ -326,20 +456,20 @@ def _sweep_stage(ui, cost):
         # 等待期间自然回复 1 点仍是同一笔扣除，余额下降则不重试提交。
         if (selected and current and current[0] == selected[0]
                 and 0 <= current[1][0] - selected[1][0] <= 1):
-            return _yellow_button(ui, "event_skip_confirm", frame, SKIP_CONFIRM)
+            return (_yellow_button(ui, "event_skip_confirm", frame, SKIP_CONFIRM)
+                    or story_skip_confirm(ui, frame, SKIP_CONFIRM))
         return None
 
-    ui.navigate(confirm, lambda frame: _reward_visible(ui, frame), description="镜影回廊扫荡结算",
-                timeout=30, submit=True)
+    ui.navigate(confirm, lambda frame: _reward_visible(ui, frame), description="活动扫荡结算", timeout=30, submit=True)
 
 
 def _run_stage(ui, stage):
     cleared, x, y, cost = stage
 
     def open_detail(frame):
-        if not _stage_tab(ui, frame):
+        if not _stamina_stages(ui, frame):
             return None
-        stamina = _stamina_amount(frame, STAMINA, fraction=True)
+        stamina = _event_stamina(ui, frame)
         candidate = _pick_stamina_stage(ui, frame, stamina) if stamina is not None else None
         if candidate and candidate[0] == cleared and candidate[3] == cost:
             if abs(candidate[1] - x) <= 4 and abs(candidate[2] - y) <= 4:
@@ -347,10 +477,10 @@ def _run_stage(ui, stage):
         return None
 
     frame = ui.navigate(open_detail, lambda frame: _detail_visible(ui, frame),
-                        description="镜影回廊体力关卡详情", offsets=((0, 0), (-20, 0), (20, 0)))
+                        description="活动体力关卡详情", offsets=((0, 0), (-20, 0), (20, 0)))
     selected = _detail_balances(ui, frame, cost)
     if not selected:
-        raise BattleError("无法确认镜影回廊关卡将消耗预期体力", status="blocked")
+        raise BattleError("无法确认活动关卡将消耗预期体力", status="blocked")
 
     def start(frame):
         if _detail_balances(ui, frame, cost) == selected:
@@ -364,8 +494,8 @@ def _run_stage(ui, stage):
 
 
 def _mission_entry(ui, frame):
-    if _stage_tab(ui, frame):
-        return ui.find_bright("event_mission_entry", frame, region=MISSION_ENTRY)
+    if _stamina_stages(ui, frame):
+        return _mission_button(ui, frame)
     return None
 
 
@@ -422,10 +552,10 @@ def _mission_proof(ui, frame):
 
 
 def claim_activity_missions(ui):
-    if not _stage_tab(ui, ui.read_scene()):
-        raise BattleError("镜影回廊关卡页未显示，无法核对活动任务入口", status="wrong_scene")
+    if not _stamina_stages(ui, ui.read_scene()):
+        raise BattleError("活动关卡页未显示，无法核对活动任务入口", status="wrong_scene")
     ui.navigate(lambda frame: _mission_entry(ui, frame), lambda frame: _mission_panel(ui, frame),
-                description="镜影回廊活动任务列表", offsets=((0, -28), (0, 0)))
+                description="活动任务列表", offsets=((0, -28), (0, 0)))
     for index, (_, _, label) in enumerate(MISSION_TABS):
         def tab_button(frame):
             panel = _mission_panel(ui, frame)
@@ -438,25 +568,36 @@ def claim_activity_missions(ui):
         def controls(current_ui, frame):
             return _mission_controls(current_ui, frame, index)
 
-        frame = ui.navigate(tab_button, lambda frame: controls(ui, frame), description=f"镜影回廊{label}列表")
-        _claim_all(ui, frame, controls, max_claims=16, description=f"镜影回廊{label}一括领取",
+        frame = ui.navigate(tab_button, lambda frame: controls(ui, frame), description=f"活动{label}列表")
+        _claim_all(ui, frame, controls, max_claims=16, description=f"活动{label}一括领取",
                    proof=lambda current: _mission_proof(ui, current))
-    ui.navigate(lambda frame: _mission_close(ui, frame), lambda frame: _stage_tab(ui, frame),
-                description="关闭活动任务后的镜影回廊关卡")
+    ui.navigate(lambda frame: _mission_close(ui, frame), lambda frame: _stamina_stages(ui, frame),
+                description="关闭活动任务后的活动关卡")
 
 
-def run(ui):  # 只在镜影回廊活动内消耗现有体力并领取任务奖励。
-    if not _open_corridor(ui):  # 活动未开放时正常跳过。
-        return "skipped"  # 把跳过状态交还给日常调度。
-    frame = _open_stages(ui)  # 等待已核对标题的消耗体力关卡页签。
-    for _ in range(30):  # 限制界面意外时的循环次数。
-        stamina = _stamina_amount(frame, STAMINA, fraction=True)  # 读取体力栏的当前数值。
-        if stamina is None:  # 识别失败时退出当前任务。
-            raise BattleError("无法读取镜影回廊当前体力")  # 交由日常调度报告错误。
-        stage = _pick_stamina_stage(ui, frame, stamina)  # 优先选择可用体力足够的已通关关卡。
-        if stage is None:  # 剩余体力不足时仍检查两个活动任务页签的奖励。
-            claim_activity_missions(ui)
-            return "done"
-        _run_stage(ui, stage)  # 对已通关关卡扫荡，或进入普通战斗。
-        frame = _settle_event(ui, stamina)  # 验证实际扣除体力后才判断下一轮。
-    raise BattleError("镜影回廊达到刷取上限，仍有可用关卡")  # 防止异常情况下持续执行。
+def run(ui):
+    previous_popup = ui.task_popup_button
+
+    def close_popup(frame):
+        if event_guide_visible(ui, frame):
+            return event_guide_button(ui, frame) or WAIT_FOR_POPUP
+        return previous_popup(frame) if previous_popup else None
+
+    ui.task_popup_button = close_popup
+    try:
+        frame = _open_battle_event(ui)
+        if frame is None:
+            return "skipped"
+        for _ in range(30):
+            stamina = _event_stamina(ui, frame)
+            if stamina is None:
+                raise BattleError("无法读取活动当前体力")
+            stage = _pick_stamina_stage(ui, frame, stamina)
+            if stage is None:
+                claim_activity_missions(ui)
+                return "done"
+            _run_stage(ui, stage)
+            frame = _settle_event(ui, stamina)
+        raise BattleError("活动达到刷取上限，仍有可用关卡")
+    finally:
+        ui.task_popup_button = previous_popup

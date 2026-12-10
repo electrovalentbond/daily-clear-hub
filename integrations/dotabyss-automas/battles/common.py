@@ -49,6 +49,7 @@ SCENE_STABLE_SECONDS = 0.70
 CLICK_INTERVAL_SECONDS = 0.85
 CLICK_RETRY_SECONDS = 2.0
 SUBMIT_RETRY_SECONDS = 5.0
+WAIT_FOR_POPUP = object()
 
 
 class BattleError(RuntimeError):
@@ -252,6 +253,7 @@ class BattleUI:
         self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
 
     def _overlay_button(self, frame):
+        # Task handlers can recognize a modal whose next control is still becoming visible.
         if self.task_popup_button and (target := self.task_popup_button(frame)):
             return target
         if self.find_bright("common_exit_title", frame, region=(530, 181, 231, 66)):
@@ -358,7 +360,7 @@ class BattleUI:
             sleep(0.25)
             return True
         close = self._overlay_button(frame)
-        self._overlay_click.step(close)
+        self._overlay_click.step(None if close is WAIT_FOR_POPUP else close)
         if close:
             sleep(0.25)
         return close is not None
@@ -463,7 +465,7 @@ class BattleUI:
                     return
             else:
                 home_seen_at = None
-            click.step(box)
+            click.step(None if box is WAIT_FOR_POPUP else box)
             sleep(0.25)
         if last_prompt in {"login_reward", "login_bonus"}:
             raise BattleError("登录奖励界面未进入主城，请检查游戏画面", status="wrong_scene")
