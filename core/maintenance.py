@@ -14,7 +14,9 @@ from tempfile import TemporaryDirectory
 from core.automas_backend import (
     _ApiUnavailable, _MAA_PROJECTS, _check_health, _check_success, _request, _uuid, is_nkas_profile,
 )
+from core.maabbb_elysian import ACTION as MAA_BBB_PATCH_FILE, check_update as check_maabbb_patch
 from core.maintenance_bettergi import apply_update as update_bettergi, read_version as bettergi_version
+from core.maintenance_maabbb import official_release as maabbb_release, prepare_release as prepare_maabbb_release
 from core.maintenance_mas import hsr_update, mfw_update, source_status, sync_source
 from core.pcr_setup import PCR_SOURCE_REVISION
 
@@ -36,6 +38,7 @@ DOTABYSS_INITIAL_REVISION = "8ec90d7b900b9feaaac35cd78498e928e2e2a067"
 REVISION_PROJECTS = {"pcr", "zzz", "dotabyss"}
 MODE_TEXT = {
     "mfw": "AUTO-MAS 项目更新",
+    "maabbb": "Maa_bbb GitHub 正式版（检查乐土补丁）",
     "hsr": "AUTO-MAS 星铁程序更新",
     "bettergi": "BetterGI 正式版安装程序",
     "hub": "更新 Hub 并应用已适配的版本",
@@ -57,6 +60,7 @@ class Target:
     follow: bool = False
     with_uu: bool = False
     engine: str = ""
+    import_channel: str = ""
 
     @property
     def id(self) -> str:
@@ -64,7 +68,7 @@ class Target:
 
     @property
     def selectable(self) -> bool:
-        return self.mode in {"mfw", "hsr", "bettergi", "hub"}
+        return self.mode in {"mfw", "maabbb", "hsr", "bettergi", "hub"}
 
     def view(self) -> dict:
         return {"id": self.id, "label": self.label, "mode": MODE_TEXT[self.mode], "selectable": self.selectable}
@@ -115,10 +119,15 @@ def read_profiles(port: int) -> list[tuple[str, str, dict]]:
     ]
 
 
-def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path) -> Target | None:
+def preview_mfw_project(port: int, uid: str) -> dict | None:
     reply = _request(port, "/api/scripts/maafw/preview", {"scriptId": uid}, timeout=12)
     project = (reply.get("data") or {}).get("project")
-    if reply.get("code") != 200 or not isinstance(project, dict):
+    return project if reply.get("code") == 200 and isinstance(project, dict) else None
+
+
+def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path) -> Target | None:
+    project = preview_mfw_project(port, uid)
+    if project is None:
         return None
     name = project.get("name")
     key = str(project.get("github") or "").rstrip("/").casefold() or f"name:{name}"
@@ -136,12 +145,17 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
     source = absolute_path((status or {}).get("sourcePath")) or absolute_path((profile.get("Info") or {}).get("Path"))
     if source is not None and source.name.casefold() == "interface.json":
         source = source.parent
-    follow = bool((profile.get("Embedded") or {}).get("FollowSource") or (status or {}).get("sourceForm"))
+    follow_configured = bool((profile.get("Embedded") or {}).get("FollowSource"))
+    follow = follow_configured or bool((status or {}).get("sourceForm"))
     mode = "hub" if game in LOCAL_PROJECTS and hub_source(game, source, tools_root) else "mfw"
     if status is None or (mode == "mfw" and follow):
         mode = "source"
     if mode == "mfw" and not (project.get("github") or project.get("mirrorchyanRid")):
         mode = "source"
+    if game == "honkai3":
+        # The native MFW updater rejects FollowSource and source-form profiles.
+        # Verify the exact archive we import for both installation styles.
+        mode = "maabbb"
     current = str(project.get("version") or "")
     if game in {"pcr", "dotabyss"}:
         adapter = read_json(source / "local.json") if source else {}
@@ -153,7 +167,10 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
             legacy_root = "pcr-script" if game == "pcr" else "MaaDotAbyss-v0.2.0"
             if legacy_root in backing.parts:
                 current = PCR_SOURCE_REVISION if game == "pcr" else DOTABYSS_INITIAL_REVISION
-    return Target(game, uid, label, mode, current, source, follow, str(name).startswith("DailyClearHubUu"))
+    channel = (str((profile.get("Update") or {}).get("Channel") or "stable").strip().casefold()
+               if mode == "maabbb" and not follow_configured else "")
+    return Target(game, uid, label, mode, current, source, follow, str(name).startswith("DailyClearHubUu"),
+                  import_channel=channel)
 
 
 def discover(port: int, tools_root: Path) -> list[Target]:
@@ -303,6 +320,73 @@ def version_state(current: str, latest: str, *, revision: bool = False) -> str:
     return "有新版" if remote > local else "已是最新或本机版本较新"
 
 
+def maabbb_copy_file(port: int, uid: str) -> Path:
+    status = source_status(port, uid)
+    view = absolute_path(status.get("copyPath"))
+    if view is None or status.get("copyHealthy") is not True:
+        raise ValueError(f"无法核对 Maa_bbb 的运行副本（托管 {uid}，copyPath={status.get('copyPath')!r}）")
+    file = view / MAA_BBB_PATCH_FILE
+    if not under(file, view):
+        raise ValueError(f"Maa_bbb 补丁文件不在运行副本内：{file}")
+    return file
+
+
+def maintain_maabbb(action, port, tools_root, target, release, tag_source, stages, env, log, siblings):
+    tag = release.tag
+    current = version_tuple(target.current)
+    candidate = version_tuple(tag)
+    label = f"{target.label} · Maa_bbb 托管 {target.script_id} · 本机 {target.current or '来源未声明版本'} → GitHub {tag}"
+    log(label)
+    if target.current and current is None:
+        raise ValueError(f"无法与 GitHub 正式版比较本机版本 {target.current!r}")
+    if current is not None and current > candidate:
+        log(f"{target.label} · 本机版本较新")
+        return
+
+    old_file = maabbb_copy_file(port, target.script_id)
+    with TemporaryDirectory(prefix="dch-maabbb-tag-") as stage:
+        incoming = Path(stage) / MAA_BBB_PATCH_FILE.name
+        incoming.write_bytes(tag_source())
+        check_maabbb_patch(old_file, incoming)
+    if current == candidate:
+        log(f"{target.label} · 已是最新，乐土补丁文件校验通过")
+        return
+    if action == "check":
+        log(f"{target.label} · 有新版，发行标签的乐土补丁文件校验通过")
+        return
+
+    affected = {target.script_id, *(item.script_id for item in siblings)}
+    ensure_profiles_idle(port, affected)
+    if tag not in stages:
+        stages[tag] = prepare_maabbb_release(
+            release, tools_root, lambda url, path: curl(url, env, destination=path),
+            lambda path: check_maabbb_patch(old_file, path), log,
+        )
+    source = stages[tag]
+    ensure_profiles_idle(port, affected)
+    project = preview_mfw_project(port, target.script_id)
+    if project and version_tuple(str(project.get("version") or "")) == candidate:
+        check_maabbb_patch(maabbb_copy_file(port, target.script_id), source / MAA_BBB_PATCH_FILE)
+        log(f"{target.label} · 已同步至 {tag}，乐土补丁文件校验通过")
+        return
+    if project is None or str(project.get("version") or "") != target.current:
+        raise ValueError("Maa_bbb 托管版本在检查后发生变化，请重新运行开始更新")
+    check_maabbb_patch(maabbb_copy_file(port, target.script_id), source / MAA_BBB_PATCH_FILE)
+    for sibling in siblings:
+        # A public-channel import can become the next payload for siblings
+        # even if they were not individually selected for reimport.
+        log(f"{target.label} · 核对同渠道 Maa_bbb 托管 {sibling.label}（{sibling.script_id}）")
+        check_maabbb_patch(maabbb_copy_file(port, sibling.script_id), source / MAA_BBB_PATCH_FILE)
+    log(f"{target.label} · 导入已校验的 GitHub 发行包 {tag} 到现有托管")
+    sync_source(port, target.script_id, source)
+    project = preview_mfw_project(port, target.script_id) or {}
+    installed = str(project.get("version") or "")
+    if version_tuple(installed) != candidate:
+        raise ValueError(f"Maa_bbb 导入后版本核对失败（目标 {tag}，托管当前 {installed or '未知'}，来源 {source}）")
+    check_maabbb_patch(source / MAA_BBB_PATCH_FILE, maabbb_copy_file(port, target.script_id))
+    log(f"{target.label} · 已更新至 {tag}，乐土补丁文件校验通过 · 来源 {source}")
+
+
 def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: dict, log) -> bool:
     targets = discover(port, tools_root)
     if not targets:
@@ -311,11 +395,20 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     proxy = config.get("proxy", "")
     env = proxy_env(proxy or default_proxy(port))
     hub_profiles = {target.script_id for target in targets if target.mode == "hub"}
+    maa_profiles = [target for target in targets if target.mode == "maabbb"]
 
     @cache
     def remote(game: str) -> dict:
         path = "commits/HEAD" if game in REVISION_PROJECTS else "releases/latest"
         return json.loads(curl(f"https://api.github.com/repos/{REPOSITORIES[game]}/{path}", env))
+
+    @cache
+    def maa_tag_source(tag: str) -> bytes:
+        path = MAA_BBB_PATCH_FILE.as_posix()
+        try:
+            return curl(f"https://raw.githubusercontent.com/{REPOSITORIES['honkai3']}/{tag}/{path}", env)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise ValueError(f"无法读取 Maa_bbb 官方标签 {tag} 中的 {path}：{exc}") from exc
 
     if action == "apply":
         choices = set(config.get("selected", []))
@@ -341,9 +434,17 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     hub_attempted = False
     hub_ready = False
     processed_hub_games = set()
+    maa_stages = {}
     for target in targets:
         try:
-            if target.mode in {"mfw", "hsr"}:
+            if target.mode == "maabbb":
+                release = maabbb_release(remote("honkai3"))
+                siblings = [item for item in maa_profiles if target.import_channel
+                            and item.script_id != target.script_id and not item.follow
+                            and item.import_channel == target.import_channel]
+                maintain_maabbb(action, port, tools_root, target, release,
+                                lambda: maa_tag_source(release.tag), maa_stages, env, log, siblings)
+            elif target.mode in {"mfw", "hsr"}:
                 if action == "apply" and proxy:
                     set_update_proxy(port, target, proxy)
                 report = (mfw_update(port, target.script_id, action == "apply", log) if target.mode == "mfw"

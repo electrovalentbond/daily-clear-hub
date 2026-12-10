@@ -40,10 +40,102 @@ class MaintenanceTest(unittest.TestCase):
             patch.object(maintenance, "git_value", return_value=HUB_SHA),
         ):
             targets = maintenance.discover(36163, TOOLS)
-        self.assertEqual([target.mode for target in targets], ["mfw", "hub", "hub", "hsr", "bettergi", "zzz"])
+        self.assertEqual([target.mode for target in targets], ["maabbb", "hub", "hub", "hsr", "bettergi", "zzz"])
         self.assertTrue(targets[2].with_uu)
         self.assertFalse(targets[-1].view()["selectable"])
         self.assertEqual(targets[3].id, "starrail:hsr:M7A")
+
+    def test_maabbb_follow_source_and_source_form_remain_selectable(self):
+        project = {"github": "https://github.com/miaojiuqing/MAA_bbb", "version": "v1.13.22"}
+        for follow, source_form, channel in ((True, False, ""), (False, True, "stable")):
+            with (
+                self.subTest(follow=follow, source_form=source_form),
+                patch.object(maintenance, "preview_mfw_project", return_value=project),
+                patch.object(maintenance, "source_status", return_value={"sourceForm": source_form}),
+            ):
+                target = maintenance.mfw_target(36163, "h3", {"Embedded": {"FollowSource": follow}}, "崩坏 3", TOOLS)
+                self.assertTrue(target.view()["selectable"])
+                self.assertTrue(target.follow)
+                self.assertEqual(target.mode, "maabbb")
+                self.assertEqual(target.import_channel, channel)
+
+    def test_maabbb_check_reports_conflict_with_versions_and_diff_without_importing(self):
+        target = maintenance.Target("honkai3", "h3", "崩坏 3", "maabbb", "v1.13.22", follow=True)
+        log = Mock()
+        primer = ValueError("补丁文件 agent/custom/action/ElysianRun.py\n@@ -22,1 +22,1 @@\n- 原有逻辑\n+ 上游逻辑")
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "maabbb_release", return_value=Mock(tag="v1.13.24")),
+            patch.object(maintenance, "curl", side_effect=[b"{}", b"source"]) as fetch,
+            patch.object(maintenance, "maabbb_copy_file", return_value=TOOLS / "ElysianRun.py"),
+            patch.object(maintenance, "check_maabbb_patch", side_effect=primer),
+            patch.object(maintenance, "prepare_maabbb_release") as prepare,
+            patch.object(maintenance, "sync_source") as sync,
+        ):
+            self.assertFalse(maintenance.operate("check", 36163, TOOLS, HUB, {"proxy": "http://127.0.0.1:7890"}, log))
+        self.assertIn("/v1.13.24/agent/custom/action/ElysianRun.py", fetch.call_args.args[0])
+        self.assertEqual(fetch.call_args.args[1]["HTTPS_PROXY"], "http://127.0.0.1:7890")
+        report = "\n".join(call.args[0] for call in log.call_args_list)
+        self.assertIn("v1.13.22 → GitHub v1.13.24", report)
+        self.assertIn("@@ -22,1 +22,1 @@", report)
+        prepare.assert_not_called()
+        sync.assert_not_called()
+
+    def test_maabbb_apply_imports_verified_archive_into_same_follow_source_profile(self):
+        target = maintenance.Target("honkai3", "h3", "崩坏 3", "maabbb", "v1.13.22", follow=True)
+        new_source = TOOLS / "Maa_bbb-v1.13.24"
+        old_file = TOOLS / "copy" / maintenance.MAA_BBB_PATCH_FILE
+        staged_file = TOOLS / "staged.py"
+        release = Mock(tag="v1.13.24")
+        log = Mock()
+
+        def stage(asset, root, download, verify, logger):
+            self.assertIs(asset, release)
+            self.assertEqual(root, TOOLS)
+            download("https://github.com/archive.zip", TOOLS / "archive.zip")
+            verify(staged_file)
+            return new_source
+
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "maabbb_release", return_value=release),
+            patch.object(maintenance, "curl", side_effect=[b"{}", b"tag", b""]) as fetch,
+            patch.object(maintenance, "preview_mfw_project", side_effect=[{"version": "v1.13.22"}, {"version": "1.13.24"}]),
+            patch.object(maintenance, "maabbb_copy_file", return_value=old_file),
+            patch.object(maintenance, "check_maabbb_patch") as verify,
+            patch.object(maintenance, "ensure_profiles_idle") as idle,
+            patch.object(maintenance, "prepare_maabbb_release", side_effect=stage),
+            patch.object(maintenance, "sync_source") as sync,
+            patch.object(maintenance, "mfw_update") as native,
+        ):
+            self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
+                            {"proxy": "http://127.0.0.1:7890", "selected": [target.id]}, log))
+        self.assertEqual(fetch.call_args.kwargs, {"destination": TOOLS / "archive.zip"})
+        self.assertEqual(fetch.call_args.args[1]["HTTPS_PROXY"], "http://127.0.0.1:7890")
+        self.assertIn(call(old_file, staged_file), verify.call_args_list)
+        self.assertIn(call(old_file, new_source / maintenance.MAA_BBB_PATCH_FILE), verify.call_args_list)
+        self.assertEqual(verify.call_args, call(new_source / maintenance.MAA_BBB_PATCH_FILE, old_file))
+        self.assertEqual(idle.call_count, 2)
+        sync.assert_called_once_with(36163, "h3", new_source)
+        native.assert_not_called()
+
+    def test_maabbb_archive_conflict_does_not_call_reimport(self):
+        target = maintenance.Target("honkai3", "h3", "崩坏 3", "maabbb", "v1.13.22")
+        log = Mock()
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "maabbb_release", return_value=Mock(tag="v1.13.24")),
+            patch.object(maintenance, "curl", side_effect=[b"{}", b"tag"]),
+            patch.object(maintenance, "ensure_profiles_idle"),
+            patch.object(maintenance, "maabbb_copy_file", return_value=TOOLS / "ElysianRun.py"),
+            patch.object(maintenance, "check_maabbb_patch", side_effect=[None, ValueError("压缩包中的补丁文件有变化")]),
+            patch.object(maintenance, "prepare_maabbb_release", side_effect=lambda _r, _p, _d, verify, _l: verify(TOOLS / "stage.py")),
+            patch.object(maintenance, "sync_source") as sync,
+        ):
+            self.assertFalse(maintenance.operate("apply", 36163, TOOLS, HUB,
+                             {"proxy": "http://127.0.0.1:7890", "selected": [target.id]}, log))
+        self.assertTrue(any("压缩包中的补丁文件有变化" in row.args[0] for row in log.call_args_list))
+        sync.assert_not_called()
 
     def test_check_reports_local_and_remote_revisions_without_mutating(self):
         targets = [

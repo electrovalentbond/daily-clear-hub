@@ -128,9 +128,16 @@ git pull --ff-only
 代理留空时沿用 AUTO-MAS 原有的更新代理。Hub 自己的下载在 AUTO-MAS 代理也为空时沿用当前进程的代理环境。填写覆盖地址后，开始更新会使用它进行 Hub 下载、Git 拉取和 BetterGI 下载，也会保存到所选原版 MFW 托管的更新代理或星铁专项使用的 AUTO-MAS 全局代理。若要让原生更新回到直连，在对应的 AUTO-MAS 更新设置中清空地址。使用本机代理时，确认代理客户端已启动且端口是 HTTP 或混合代理端口。
 
 - **原版 MFW 托管、三月七和 SRA** 使用 AUTO-MAS 已配置的更新源和通道。原版终末地按「MFW 脚本」导入时也走这条路径。[MFW 项目更新](https://doc.auto-mas.top/docs/script-guide/maafw.html#项目更新) · [星铁程序更新接口](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/HSR/api.py#L128-L145)
+- **崩坏 3 Maa_bbb** 的普通导入和「跟随来源目录」托管都可以在维护任务中选择。「更新情况」比较 GitHub 正式版的标签和乐土补丁文件。「开始更新」下载并校验官方 Windows x64 发布包，重新核对包内源码，然后把版本导入原托管。新版源目录保存在工具根目录下，账号、任务队列和已绑定的前置脚本继续使用。维护任务配置的代理也用于 GitHub 下载。
 - **BetterGI** 下载和校验 GitHub 正式版安装器，在原目录内升级。任务会在结束后读取 `BetterGI.exe` 的实际版本。[BetterGI 原生安装方式](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/BetterGI/tools/program_update.py#L243-L277)
 - **公主连结、崩坏学园 2、NIKKE、学园偶像大师和 Dot Abyss 的 Hub 版本** 先快进拉取当前 Hub 仓库的 `main`，再安装 Hub 已适配的版本。MFW 项目会同步到原托管，保留账号和队列。上游领先于 Hub 锁定版本时，检查日志会报告上游变化，安装按 Hub 的兼容版本执行。[来源目录同步](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/api_service/embedded.py#L394-L518)
 - **绝区零一条龙、MaaEnd 专项托管、其他自行维护来源目录的项目** 在此任务中显示检查结果。绝区零通过一条龙安装器更新代码，MaaEnd 专项可开启「MaaEnd 程序更新 → 接管更新」，自行维护的来源目录更新后可在对应托管点「立即同步」。[一条龙启动器更新流程](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/v2.6.1/src/one_dragon/launcher/runtime_launcher.py#L118-L133) · [MaaEnd 专项更新](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaEnd/manager.py#L292-L352)
+
+### 查看 Maa_bbb 补丁冲突日志
+
+如果发行版修改了 `agent/custom/action/ElysianRun.py`，或该文件缺失、补丁锚点不匹配，维护任务会在导入前报错。日志会列出托管、版本、文件路径和可读取的差异。先看 AUTO-MAS「历史记录」里这次「更新情况」或「开始更新」的日志。完整文件也保存在工具根目录的 `maintenance-automas\logs\check` 和 `maintenance-automas\logs\apply`。
+
+要让 Maa_bbb 的每次升级都先经过检查，请把该托管的「项目自动更新」设为「关闭」，以后用「开始更新」执行。AUTO-MAS 自带的项目更新走它自己的流程。[原生自动更新时序](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/embedded_manager.py#L1775-L1786)
 
 ## 可选的 Hub 命令行调度
 
