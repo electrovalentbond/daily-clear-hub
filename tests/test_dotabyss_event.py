@@ -33,28 +33,28 @@ class TestDotAbyssEvent(unittest.TestCase):
             frame[y:y + height, x:x + width] = image
         return frame
 
-    def test_carousel_starts_at_left_and_stops_after_first_supported_banner(self):
-        quest = (
+    def carousel_page(self, active_x, *marks):
+        return self.frame(
             ("common_adventures", 107, 21), ("event_carousel_previous", 544, 491),
-            ("event_banner_period", 611, 560), ("event_banner_period", 918, 560),
-            ("event_carousel_next", 1189, 491),
+            ("event_carousel_next", 1189, 491), ("event_page_active", active_x, 588),
+            ("event_banner_period", 611, 560), ("event_banner_period", 918, 560), *marks,
         )
-        first = self.frame(*quest, ("event_page_active", 833, 588), ("event_page_idle", 860, 585))
-        second = self.frame(*quest, ("event_page_idle", 830, 585), ("event_page_active", 863, 588))
-        foreign = self.frame(("common_back", 14, 12))
-        corridor = self.frame(("common_back", 14, 12), ("event_header", 108, 24),
-                              ("event_stage_tab_active", 888, 88))
-        # Returning from the rejected banner can reset the carousel to a different page.
-        scenes = iter((
-            (second, (564, 511)), (first, (564, 511)), (second, (1209, 511)),
-            (first, (711, 503)), (foreign, (48, 36)),
-            (second, (564, 511)), (first, (1018, 503)), (corridor, None),
-        ))
+
+    def corridor(self):
+        return self.frame(("common_back", 14, 12), ("event_header", 108, 24),
+                          ("event_stage_tab_active", 888, 88))
+
+    def replay_carousel(self, scenes, result, *, ignored_taps=()):
+        scenes = iter(scenes)
         frame, expected = next(scenes)
         elapsed = 0
+        ignored = []
 
         def click(x, y):
             nonlocal frame, expected
+            if expected is not None and (x, y) in ignored_taps:
+                ignored.append((x, y))
+                return
             self.assertEqual((x, y), expected)
             frame, expected = next(scenes)
 
@@ -62,34 +62,87 @@ class TestDotAbyssEvent(unittest.TestCase):
             nonlocal elapsed
             elapsed += seconds
 
-        device = SimpleNamespace(screenshot=lambda: frame, click=click)
+        def swipe(*_args):
+            self.fail("Unexpected carousel swipe")
+
+        device = SimpleNamespace(screenshot=lambda: frame, click=click, swipe=swipe)
         with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep):
-            self.assertIs(self.event._open_battle_event(self.common.BattleUI(device)), corridor)
+            try:
+                opened = self.event._open_battle_event(self.common.BattleUI(device))
+            except self.common.BattleError:
+                self.assertIsNone(expected)
+                raise
+        self.assertIs(opened, result)
         self.assertIsNone(expected)
+        return ignored
+
+    def test_carousel_checks_visible_page_left_then_right_without_moving(self):
+        current = self.carousel_page(863, ("event_page_idle", 830, 585), ("event_page_idle", 890, 585))
+        foreign = self.frame(("common_back", 14, 12))
+        corridor = self.corridor()
+
+        self.replay_carousel((
+            (current, (711, 503)), (foreign, (48, 36)),
+            (current, (1018, 503)), (corridor, None),
+        ), corridor)
+
+    def test_carousel_moves_after_both_rejections_and_stops_on_the_original_page(self):
+        current = self.carousel_page(863, ("event_page_idle", 830, 585))
+        wrapped = self.carousel_page(833, ("event_page_idle", 860, 585))
+        foreign = self.frame(("common_back", 14, 12))
+
+        self.replay_carousel((
+            (current, (711, 503)), (foreign, (48, 36)),
+            (current, (1018, 503)), (foreign, (48, 36)), (current, (1209, 511)),
+            (wrapped, (711, 503)), (foreign, (48, 36)),
+            (wrapped, (1018, 503)), (foreign, (48, 36)), (wrapped, (1209, 511)),
+            (current, None),
+        ), None)
+
+    def test_carousel_skips_ended_left_banner_and_opens_active_right(self):
+        current = self.carousel_page(863, ("event_banner_ended", 709, 560))
+        corridor = self.corridor()
+
+        self.replay_carousel(((current, (1018, 503)), (corridor, None)), corridor)
+
+    def test_carousel_tries_right_after_left_taps_leave_the_verified_banner_unchanged(self):
+        current = self.carousel_page(863)
+        corridor = self.corridor()
+
+        ignored = self.replay_carousel(
+            ((current, (1018, 503)), (corridor, None)), corridor,
+            ignored_taps=((711, 503), (729, 503), (693, 503)),
+        )
+
+        self.assertGreaterEqual(len(ignored), 2)
+        self.assertEqual(ignored[0], (711, 503))
+
+    def test_carousel_does_not_tap_right_if_left_click_changes_the_page(self):
+        current = self.carousel_page(863)
+        changed = self.carousel_page(833)
+
+        with self.assertRaises(self.common.BattleError) as error:
+            self.replay_carousel(((current, (711, 503)), (changed, None)), None)
+
+        self.assertEqual(error.exception.status, "wrong_scene")
+
+    def test_carousel_restores_original_page_if_returning_from_foreign_banner_resets_it(self):
+        current = self.carousel_page(863)
+        reset = self.carousel_page(833)
+        foreign = self.frame(("common_back", 14, 12))
+        corridor = self.corridor()
+
+        self.replay_carousel((
+            (current, (711, 503)), (foreign, (48, 36)), (reset, (1209, 511)),
+            (current, (1018, 503)), (corridor, None),
+        ), corridor)
 
     def test_forward_move_uses_active_page_even_if_idle_indicator_is_hidden(self):
         page = (("common_adventures", 107, 21), ("event_carousel_next", 1189, 491))
         first = self.frame(*page, ("event_page_active", 833, 588))
         second = self.frame(*page, ("event_page_active", 863, 588), ("event_banner_period", 611, 560))
-        corridor = self.frame(("common_back", 14, 12), ("event_header", 108, 24),
-                              ("event_stage_tab_active", 888, 88))
-        scenes = iter(((first, (1209, 511)), (second, (711, 503)), (corridor, None)))
-        frame, expected = next(scenes)
-        elapsed = 0
-
-        def click(x, y):
-            nonlocal frame, expected
-            self.assertEqual((x, y), expected)
-            frame, expected = next(scenes)
-
-        def sleep(seconds):
-            nonlocal elapsed
-            elapsed += seconds
-
-        device = SimpleNamespace(screenshot=lambda: frame, click=click)
-        with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep):
-            self.assertIs(self.event._open_battle_event(self.common.BattleUI(device)), corridor)
-        self.assertIsNone(expected)
+        corridor = self.corridor()
+        self.replay_carousel(((first, (1209, 511)), (second, (711, 503)), (corridor, None)), corridor)
 
     def test_full_and_overflow_hud_read_exact_native_values(self):
         x, y, width, height = self.event.STAMINA

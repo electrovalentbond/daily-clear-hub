@@ -121,44 +121,25 @@ def _carousel_move(ui, source_x, *, right):
         return ui.navigate(lambda _: None, moved, description="滑动活动轮播页", timeout=5)
 
 
-def _switch_carousel_page(ui, target_x):
-    frame = ui.read_scene()
+def _wait_for_carousel_page(ui):
+    return ui.navigate(lambda _: None, lambda frame: _active_page_x(ui, frame),
+                       description="当前活动轮播页码", timeout=5)
+
+
+def _restore_carousel_page(ui, frame, target_x):
+    if target_x is None:
+        return frame
+    if _active_page_x(ui, frame) is None:
+        frame = _wait_for_carousel_page(ui)
     for _ in range(10):
         source_x = _active_page_x(ui, frame)
-        if source_x is None:
-            break
         delta = target_x - source_x
         if abs(delta) <= 4:
             return frame
         frame = _carousel_move(ui, source_x, right=delta > 0)
         if frame is None:
             break
-    raise BattleError("无法切换活动轮播页", status="wrong_scene")
-
-
-def _first_carousel_page(ui, frame):
-    active = _active_page_x(ui, frame)
-    if active is None:
-        if not (_idle_pages(ui, frame) or ui.find_bright("event_carousel_next", frame, region=CAROUSEL_NEXT)
-                or ui.find_bright("event_carousel_previous", frame, region=CAROUSEL_PREVIOUS)):
-            return None
-        frame = ui.navigate(lambda _: None, lambda frame: _active_page_x(ui, frame),
-                            description="当前活动轮播页码", timeout=5)
-        active = _active_page_x(ui, frame)
-
-    for _ in range(10):
-        frame = _carousel_move(ui, active, right=False)
-        if frame is None:
-            return active
-        previous = _active_page_x(ui, frame)
-        if previous > active:
-            # A carousel that wraps from the first page to the last must wrap back on Next.
-            frame = _carousel_move(ui, previous, right=True)
-            if frame is not None and abs(_active_page_x(ui, frame) - active) <= 4:
-                return active
-            break
-        active = previous
-    raise BattleError("无法确认活动轮播首页", status="wrong_scene")
+    raise BattleError("无法回到刚检查的活动轮播页", status="wrong_scene")
 
 
 def _event_back(ui, frame):
@@ -172,6 +153,8 @@ def _dated_banner(ui, frame, region, target_x):
         current_x = _active_page_x(ui, frame)
         if current_x is None or abs(current_x - target_x) > 4:
             return None
+    if ui.find("event_banner_ended", frame, region=(region[0] + 94, 553, 182, 27)):
+        return None
     date_label = ui.find("event_banner_period", frame, region=region)
     if date_label:
         return date_label[0] + 35, date_label[1] - 83, 130, 53
@@ -181,36 +164,45 @@ def _dated_banner(ui, frame, region, target_x):
 def _open_battle_event(ui):
     ui.adventures()
     frame = ui.read_scene()
-    target_x = _first_carousel_page(ui, frame)
+    visited = []
     for _ in range(10):
+        target_x = _active_page_x(ui, frame)
+        if target_x is not None and any(abs(target_x - page) <= 4 for page in visited):
+            return None
         for date_region in BANNER_DATES:
-            frame = _switch_carousel_page(ui, target_x) if target_x is not None else ui.read_scene()
-
             def find_banner(frame):
                 if _quest_visible(ui, frame):
                     return _dated_banner(ui, frame, date_region, target_x)
                 return None
 
-            if not find_banner(frame):
+            button = find_banner(frame)
+            if not button:
                 continue
-            opened = ui.navigate(find_banner, lambda frame: _event_back(ui, frame), description="活动横幅页面",
-                                 offsets=((0, 0), (18, 0), (-18, 0)))
+            try:
+                opened = ui.navigate(find_banner, lambda frame: _event_back(ui, frame), description="活动横幅页面",
+                                     offsets=((0, 0), (18, 0), (-18, 0)))
+            except BattleError as exc:
+                if exc.status != "wrong_scene" or target_x is None:
+                    raise
+                frame = ui.read_scene()
+                if find_banner(frame) != button:
+                    raise
+                ui.report("活动横幅多次点击未打开，继续检查下一个活动")
+                continue
             stages = _inspect_stages(ui, opened)
             if stages is not None:
                 return stages
-            ui.navigate(lambda frame: _event_back(ui, frame), lambda frame: _quest_visible(ui, frame),
-                        description="返回任务选择页以检查下一个活动")
+            returned = ui.navigate(lambda frame: _event_back(ui, frame), lambda frame: _quest_visible(ui, frame),
+                                   description="返回任务选择页以检查下一个活动")
+            frame = _restore_carousel_page(ui, returned, target_x)
         if target_x is None:
-            return None
-        # An event badge can cover the idle dots. Use the live active dot to discover each next page.
-        _switch_carousel_page(ui, target_x)
+            if not (_idle_pages(ui, frame) or ui.find_bright("event_carousel_next", frame, region=CAROUSEL_NEXT)):
+                return None
+            target_x = _active_page_x(ui, _wait_for_carousel_page(ui))
+        visited.append(target_x)
         frame = _carousel_move(ui, target_x, right=True)
         if frame is None:
             return None
-        next_x = _active_page_x(ui, frame)
-        if next_x is None or next_x <= target_x + 4:
-            return None
-        target_x = next_x
     raise BattleError("活动轮播超过可检查页数", status="wrong_scene")
 
 
