@@ -164,7 +164,7 @@ POPUP_OVERRIDES = {
         },
     },
     "清弹窗": {
-        "next": [*KNOWN_POPUPS, *WISH_NAVIGATION, *STANDARD_POPUPS, *HOME_NAVIGATION],
+        "next": [*KNOWN_POPUPS, *WISH_NAVIGATION, "清弹窗_点确定", *STANDARD_POPUPS, *HOME_NAVIGATION],
         "on_error": HOME_NAVIGATION,
     },
     "首页": {
@@ -199,6 +199,10 @@ PRE_MONTH_CARD_POPUP_OVERRIDES = {
     "清弹窗": {"next": [*PREVIOUS_KNOWN_POPUPS, *WISH_NAVIGATION, *STANDARD_POPUPS, *HOME_NAVIGATION]},
     "检测主界面": {"next": [*PREVIOUS_KNOWN_POPUPS, *WISH_NAVIGATION, *HOME_NAVIGATION]},
     "检测主界面_终": {"next": [*PREVIOUS_KNOWN_POPUPS, *WISH_NAVIGATION, *HOME_NAVIGATION]},
+}
+
+PRE_BONUS_POPUP_OVERRIDES = {
+    "清弹窗": {"next": [*KNOWN_POPUPS, *WISH_NAVIGATION, *STANDARD_POPUPS, *HOME_NAVIGATION]},
 }
 
 
@@ -295,15 +299,17 @@ def patch_project(interface: Path) -> bool:
     project = json.loads(interface.read_text(encoding="utf-8-sig"))
     if not isinstance(project, dict) or (
         project.get("name"), project.get("version")
-    ) != ("MaaBh2", "0.3.6"):
-        raise ValueError("MaaBH2 修复需要 0.3.6 的 interface.json")
+    ) != ("MaaBh2", "0.3.9"):
+        raise ValueError("MaaBH2 修复需要 0.3.9 的 interface.json")
 
     tasks = project.get("task")
     if not isinstance(tasks, list):
         raise ValueError("MaaBH2 项目缺少任务列表")
     changed = False
     for entry, overrides, previous_versions in (
-        (POPUP_ENTRY, POPUP_OVERRIDES, (PREVIOUS_POPUP_OVERRIDES, PRE_MONTH_CARD_POPUP_OVERRIDES)),
+        (POPUP_ENTRY, POPUP_OVERRIDES, (
+            PREVIOUS_POPUP_OVERRIDES, PRE_MONTH_CARD_POPUP_OVERRIDES, PRE_BONUS_POPUP_OVERRIDES,
+        )),
         (LOGIN_ENTRY, LOGIN_OVERRIDES, (PREVIOUS_LOGIN_OVERRIDES,)),
         *((entry, overrides, ()) for entry, overrides in SETTLEMENT_OVERRIDES.items()),
     ):

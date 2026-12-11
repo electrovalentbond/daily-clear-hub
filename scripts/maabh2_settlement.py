@@ -1,4 +1,4 @@
-"""Scoped MaaBH2 v0.3.6 battle-settlement and rewards handoff fixes."""
+"""Scoped MaaBH2 battle-settlement and rewards handoff fixes."""
 
 DAILY_BATTLE_ENTRY = "关卡选择链_开始"
 DAILY_REWARDS_ENTRY = "每日_开始"

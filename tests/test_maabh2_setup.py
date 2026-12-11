@@ -36,7 +36,7 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.login = {"name": "11. 进入游戏（国服/腾讯服/测试服）", "entry": LOGIN_START}
         self.server_select = {"name": "2. 进入游戏（自选服务器）", "entry": "进入游戏_开始"}
         self.project = {
-            "name": "MaaBh2", "version": "0.3.6",
+            "name": "MaaBh2", "version": "0.3.9",
             "task": [self.popup, self.daily, self.login, self.server_select, self.battle],
         }
 
@@ -60,7 +60,7 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.assertEqual(overrides["清弹窗"]["timeout"], 20000)
         self.assertEqual(overrides["清弹窗"]["next"], [
             *KNOWN_POPUPS, WISH_RETURN, WISH_BACK,
-            "关掉x", "领取", "清弹窗_点领取奖励", "生日弹窗", HOME_MARKER, "首页",
+            "清弹窗_点确定", "关掉x", "领取", "清弹窗_点领取奖励", "生日弹窗", HOME_MARKER, "首页",
         ])
         self.assertEqual(overrides["清弹窗"]["on_error"], [HOME_MARKER, "首页"])
         for name in ("检测主界面", "检测主界面_终"):
@@ -232,6 +232,7 @@ class MaaBh2SetupTests(unittest.TestCase):
         for node in ("清弹窗", "检测主界面", "检测主界面_终"):
             for added_overlay in (MONTH_CARD, BATTLE_RESULTS):
                 popup["pipeline_override"][node]["next"].remove(added_overlay)
+        popup["pipeline_override"]["清弹窗"]["next"].remove("清弹窗_点确定")
         for added_overlay in (MONTH_CARD, BATTLE_RESULTS):
             popup["pipeline_override"].pop(added_overlay)
         handoff = login["pipeline_override"][POPUP_HANDOFF]
@@ -293,6 +294,6 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.write_interface()
         before = self.interface.read_bytes()
 
-        with self.assertRaisesRegex(ValueError, r"MaaBH2.*0\.3\.6"):
+        with self.assertRaisesRegex(ValueError, r"MaaBH2.*0\.3\.9"):
             patch_project(self.interface)
         self.assertEqual(self.interface.read_bytes(), before)

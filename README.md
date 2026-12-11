@@ -47,7 +47,7 @@
 | 绝区零 | [绝区零一条龙](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) | [`v2.6.1`](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/releases/tag/v2.6.1) |
 | 原神 | [BetterGI](https://github.com/babalae/better-genshin-impact) | [`0.67.0`](https://github.com/babalae/better-genshin-impact/releases/tag/0.67.0) |
 | 公主连结 B 服 | [pcr-script](https://github.com/Gibberer/pcr-script) | [`d1eb212`](https://github.com/Gibberer/pcr-script/commit/d1eb2120599a5bc42ce934657f7788e1a8f0bfc3) |
-| 崩坏学园 2 | [MaaBH2](https://github.com/freeze-12/MaaBH2) | [`v0.3.6`](https://github.com/freeze-12/MaaBH2/releases/tag/v0.3.6) |
+| 崩坏学园 2 | [MaaBH2](https://github.com/freeze-12/MaaBH2) | [`v0.3.9`](https://github.com/freeze-12/MaaBH2/releases/tag/v0.3.9) |
 | 崩坏学园 2（可选） | [Honkai2Automation](https://github.com/lolineet/Honkai2Automation) | 按需单独配置 |
 | 明日方舟：终末地 | [MaaEnd](https://github.com/MaaEnd/MaaEnd) | [`v3.2.0`](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.2.0) |
 | NIKKE 国际服 | [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) | [`v1.2.0`](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.0) |

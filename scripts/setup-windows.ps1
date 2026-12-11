@@ -194,10 +194,10 @@ $Releases = @{
         Sha256 = '12847c8dc80f99a3038d15cd1bc87e600f07c1454f9c28a4f2761774c3a18c16'
     }
     bhxy2 = @{
-        Folder = 'MaaBH2-v0.3.6'
+        Folder = 'MaaBH2-v0.3.9'
         Entry = 'interface.json'
-        Url = 'https://github.com/freeze-12/MaaBH2/releases/download/v0.3.6/MaaBH2-v0.3.6-win-x64.zip'
-        Sha256 = '64e97957ea448b0b9505b2882e33c4e63b9a537d91c2d3c4d42154941c867f2e'
+        Url = 'https://github.com/freeze-12/MaaBH2/releases/download/v0.3.9/MaaBH2-v0.3.9-win-x64.zip'
+        Sha256 = 'd9094ba56cda42a3532d93dba01cec5a1a74866048e06be88e327ea141ffb8e4'
     }
     endfield = @{
         Folder = 'MaaEnd-v3.2.0'
