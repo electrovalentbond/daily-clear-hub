@@ -292,6 +292,86 @@ class MaintenanceTest(unittest.TestCase):
             call("本轮开始更新结束，0 项无法完成"),
         ])
 
+    def test_hub_summary_falls_back_to_release_pages_and_git_after_rate_limit(self):
+        targets = [
+            maintenance.Target("bhxy2", "bh2", "崩坏 2", "hub"),
+            maintenance.Target("dotabyss", "dot", "点渊", "hub"),
+        ]
+        proxy = "http://127.0.0.1:7890"
+        denied = maintenance.UpdateHttpError(
+            "https://api.github.com/repos/freeze-12/MaaBH2/releases/latest", 22, 403, 0,
+            {"x-ratelimit-remaining": "0"},
+        )
+        headers = (b"HTTP/2 302\r\nLocation: https://github.com/freeze-12/MaaBH2/releases/tag/v0.3.9\r\n\r\n"
+                   b"HTTP/2 200\r\n\r\n")
+        log = Mock()
+        with (
+            patch.object(maintenance, "discover", return_value=targets),
+            patch.object(maintenance, "ensure_profiles_idle"),
+            patch.object(maintenance, "pull_hub"),
+            patch.object(maintenance, "apply_hub", side_effect=["0.3.6", HUB_SHA]),
+            patch.object(maintenance, "curl", side_effect=[denied, headers]) as fetch,
+            patch.object(maintenance.subprocess, "run", return_value=Mock(
+                returncode=0, stdout=UPSTREAM_SHA.encode() + b"\tHEAD\n",
+            )) as git,
+        ):
+            self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
+                            {"selected": [target.id for target in targets], "proxy": proxy}, log))
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(fetch.call_args.args[0], "https://github.com/freeze-12/MaaBH2/releases/latest")
+        self.assertEqual(fetch.call_args.args[1]["HTTPS_PROXY"], proxy)
+        self.assertTrue(fetch.call_args.kwargs["head"])
+        self.assertEqual(git.call_args.args[0][-2:], ["https://github.com/Azure-Sora/MaaDotAbyss.git", "HEAD"])
+        self.assertEqual(git.call_args.kwargs["env"]["HTTPS_PROXY"], proxy)
+        self.assertEqual(log.call_args_list[-4:], [
+            call("本轮需 Hub 兼容的上游更新 · 2 项"),
+            call("崩坏 2 · Hub 已适配 0.3.6 → 上游 v0.3.9"),
+            call(f"点渊 · Hub 已适配 {HUB_SHA[:12]} → 上游 {UPSTREAM_SHA[:12]}"),
+            call("本轮开始更新结束，0 项无法完成"),
+        ])
+
+    def test_endfield_falls_back_to_verified_release_when_native_github_is_rate_limited(self):
+        target = maintenance.Target("endfield", "end", "终末地", "mfw", "v3.4.0", github_stable=True)
+        native = UpdateReport("v3.4.0", "v3.5.0", True, False,
+                              "GitHub Release 查询失败: HTTP 403 API rate limit exceeded")
+        proxy = "http://127.0.0.1:7890"
+        source = TOOLS / "MaaEnd-v3.5.0"
+        release = Mock(tag="v3.5.0")
+        log = Mock()
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "set_update_proxy"),
+            patch.object(maintenance, "mfw_update", return_value=native),
+            patch.object(maintenance.os, "environ", {"PROCESSOR_ARCHITEW6432": "AMD64"}),
+            patch.object(maintenance, "public_latest_release", return_value={"tag_name": release.tag}) as public,
+            patch.object(maintenance, "maaend_release", return_value=release),
+            patch.object(maintenance, "ensure_profiles_idle") as idle,
+            patch.object(maintenance, "prepare_maaend_release", return_value=source) as stage,
+            patch.object(maintenance, "preview_mfw_project", side_effect=[{"version": "3.4.0"}, {"version": "3.5.0"}]),
+            patch.object(maintenance, "sync_source") as sync,
+        ):
+            self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
+                            {"selected": [target.id], "proxy": proxy}, log))
+        self.assertEqual(public.call_args.args[0], "MaaEnd/MaaEnd")
+        self.assertEqual(idle.call_args_list, [call(36163, {"end"}), call(36163, {"end"})])
+        self.assertEqual(stage.call_args.args[:2], (release, TOOLS))
+        sync.assert_called_once_with(36163, "end", source)
+        self.assertIn(call("终末地 · 本机 3.5.0 → 上游 v3.5.0 · 已更新"), log.call_args_list)
+
+    def test_endfield_does_not_replace_a_non_github_or_beta_update_source(self):
+        target = maintenance.Target("endfield", "end", "终末地", "mfw", "v3.4.0")
+        native = UpdateReport("v3.4.0", "v3.5.0", True, False,
+                              "GitHub Release 查询失败: HTTP 403 API rate limit exceeded")
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "set_update_proxy"),
+            patch.object(maintenance, "mfw_update", return_value=native),
+            patch.object(maintenance, "public_latest_release") as public,
+        ):
+            self.assertFalse(maintenance.operate("apply", 36163, TOOLS, HUB,
+                             {"selected": [target.id], "proxy": "http://127.0.0.1:7890"}, Mock()))
+        public.assert_not_called()
+
     def test_hub_update_keeps_ids_when_retargeting_managed_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

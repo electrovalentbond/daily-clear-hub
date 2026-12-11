@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, call
 
-from core.maintenance_github_release import public_latest_release
+from core.maintenance_github_release import public_latest_release, public_latest_tag
 
 
 REPO = "miaojiuqing/Maa_bbb"
@@ -27,7 +27,31 @@ def asset_page(asset=ASSET, digest=DIGEST):
     ).encode()
 
 
+def latest_headers(*locations, status="200"):
+    hop = "".join(f"Location: {location}\r\n" for location in locations)
+    return f"HTTP/2 302\r\n{hop}\r\nHTTP/2 {status}\r\n\r\n".encode()
+
+
 class GithubPublicReleaseTest(unittest.TestCase):
+    def test_returns_official_latest_tag_from_headers_without_assets(self):
+        head = Mock(return_value=(b"HTTP/1.1 200 Connection established\r\n\r\n"
+                                  + latest_headers(f"https://github.com{PREFIX}/tag/{TAG}")))
+        self.assertEqual(public_latest_tag(REPO, head), TAG)
+        head.assert_called_once_with(f"https://github.com{PREFIX}/latest")
+
+    def test_rejects_unrelated_ambiguous_or_unstable_latest_redirects(self):
+        tag_url = f"https://github.com{PREFIX}/tag/{TAG}"
+        for headers in (
+            b"HTTP/2 200\r\n\r\n",
+            latest_headers(tag_url, status="404"),
+            latest_headers(tag_url.replace("github.com", "example.com")),
+            latest_headers(tag_url.replace(REPO, "another/project")),
+            latest_headers(f"{tag_url}-beta.1"),
+            latest_headers(tag_url, tag_url),
+        ):
+            with self.subTest(headers=headers), self.assertRaisesRegex(ValueError, "最新发布页"):
+                public_latest_tag(REPO, Mock(return_value=headers))
+
     def test_returns_official_digest_url_and_exact_redirected_size(self):
         fetch = Mock(side_effect=[release_page(), asset_page()])
         head = Mock(return_value=(b"HTTP/1.1 200 Connection established\r\n\r\n"

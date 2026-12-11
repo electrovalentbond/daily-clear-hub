@@ -1,4 +1,4 @@
-"""Read release asset metadata published on GitHub's public release pages."""
+"""Read version and asset metadata published on GitHub's public release pages."""
 
 from __future__ import annotations
 
@@ -57,9 +57,13 @@ def _asset_digest(html: bytes, path: str, name: str) -> str:
     return values[0].lower()
 
 
+def _responses(headers: bytes) -> list[tuple[bytes, bytes]]:
+    return [(status[1], block) for block in re.split(rb"\r?\n\r?\n", headers.strip())
+            if (status := _STATUS.match(block))]
+
+
 def _asset_size(headers: bytes, name: str) -> int:
-    blocks = re.split(rb"\r?\n\r?\n", headers.strip())
-    responses = [(status[1], block) for block in blocks if (status := _STATUS.match(block))]
+    responses = _responses(headers)
     if not responses or responses[-1][0] != b"200":
         raise ValueError(f"GitHub 发布文件 {name} 未返回成功的 HEAD 响应")
     sizes = [value.strip() for line in responses[-1][1].splitlines()[1:]
@@ -69,13 +73,34 @@ def _asset_size(headers: bytes, name: str) -> int:
     return int(sizes[0])
 
 
+def _release_prefix(repo: str) -> str:
+    if not _REPO.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/")):
+        raise ValueError("GitHub 仓库路径格式无效")
+    return f"/{repo}/releases"
+
+
+def public_latest_tag(repo: str, head: Callable[[str], bytes]) -> str:
+    """Read the tag from GitHub's public latest-release redirect."""
+    prefix = f"{_GITHUB}{_release_prefix(repo)}"
+    responses = _responses(head(f"{prefix}/latest"))
+    redirects = {b"301", b"302", b"303", b"307", b"308"}
+    if len(responses) < 2 or responses[-2][0] not in redirects or responses[-1][0] != b"200":
+        raise ValueError("GitHub 最新发布页未返回可核对的正式版跳转")
+    locations = [value.strip() for line in responses[-2][1].splitlines()[1:]
+                 for key, _, value in (line.partition(b":"),) if key.lower() == b"location"]
+    location = locations[0].decode("ascii", errors="replace") if len(locations) == 1 else ""
+    base = f"{prefix}/tag/"
+    tag = location[len(base):]
+    if not location.casefold().startswith(base.casefold()) or not _STABLE.fullmatch(tag):
+        raise ValueError("GitHub 最新发布页未跳转到该仓库的唯一正式版标签")
+    return tag
+
+
 def public_latest_release(
     repo: str, asset_name: Callable[[str], str], fetch: Callable[[str], bytes], head: Callable[[str], bytes],
 ) -> dict:
     """Return the required release API fields using public GitHub pages and asset headers."""
-    if not _REPO.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/")):
-        raise ValueError("GitHub 仓库路径格式无效")
-    prefix = f"/{repo}/releases"
+    prefix = _release_prefix(repo)
     tag = _latest_tag(fetch(f"{_GITHUB}{prefix}/latest"), prefix)
     name = asset_name(tag)
     if not _ASSET.fullmatch(name) or name in {".", ".."}:

@@ -133,7 +133,7 @@ git pull --ff-only
 - **公主连结、崩坏学园 2、NIKKE、学园偶像大师和 Dot Abyss 的 Hub 版本** 先快进拉取当前 Hub 仓库的 `main`，再安装 Hub 已适配的版本。MFW 项目会同步到原托管，保留账号和队列。所选项目仍有上游更新待适配时，「开始更新」在日志末尾列出「本轮需 Hub 兼容的上游更新」，并显示本轮安装的版本或提交和上游版本。上游查询失败时会注明该项目的版本尚未核对，已完成的安装仍记为成功。[来源目录同步](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/api_service/embedded.py#L394-L518)
 - **绝区零一条龙、MaaEnd 专项托管、其他自行维护来源目录的项目** 在此任务中显示检查结果。绝区零通过一条龙安装器更新代码，MaaEnd 专项可开启「MaaEnd 程序更新 → 接管更新」，自行维护的来源目录更新后可在对应托管点「立即同步」。[一条龙启动器更新流程](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/v2.6.1/src/one_dragon/launcher/runtime_launcher.py#L118-L133) · [MaaEnd 专项更新](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaEnd/manager.py#L292-L352)
 
-GitHub REST API 限流或拒绝版本查询时，Maa_bbb 和 BetterGI 会尝试从 GitHub 官方发布页读取版本及 SHA-256，下载后照常校验。网络失败日志会带上请求路径、HTTP 状态码，以及能读到的代理认证或限流信息。看到 `curl 22` 时，请一起查看同一行的 HTTP 状态码。[GitHub 限流说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+GitHub REST API 限流时，维护任务会用 GitHub 官方发布页核对各项目的正式版，按提交维护的项目则用 Git 查询。Maa_bbb 和 BetterGI 仍会核对官方包的 SHA-256。终末地使用通用 MFW 托管、GitHub 稳定版和 Windows x64 时，遇到 AUTO-MAS 的 GitHub 查询限流会自动尝试下载官方完整包，校验后导入原托管，保留账号和队列。备用查询也失败时，日志会记录具体原因。看到 `curl 22` 时，请一起查看同一行的 HTTP 状态码。[GitHub 限流说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [MaaEnd 官方发布页](https://github.com/MaaEnd/MaaEnd/releases)
 
 ### 查看 Maa_bbb 补丁冲突日志
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import subprocess
 from dataclasses import dataclass
@@ -16,9 +17,10 @@ from core.automas_backend import (
 )
 from core.maabbb_elysian import ACTION as MAA_BBB_PATCH_FILE, check_update as check_maabbb_patch
 from core.maintenance_bettergi import apply_update as update_bettergi, read_version as bettergi_version
-from core.maintenance_github_release import public_latest_release
+from core.maintenance_github_release import public_latest_release, public_latest_tag
 from core.maintenance_maabbb import official_release as maabbb_release, prepare_release as prepare_maabbb_release
-from core.maintenance_mas import hsr_update, mfw_update, source_status, sync_source
+from core.maintenance_maaend import official_release as maaend_release, prepare_release as prepare_maaend_release
+from core.maintenance_mas import UpdateReport, hsr_update, mfw_update, source_status, sync_source
 from core.maintenance_network import UpdateHttpError, curl
 from core.pcr_setup import PCR_SOURCE_REVISION
 
@@ -38,8 +40,10 @@ REPOSITORIES = {
 LOCAL_PROJECTS = {"pcr", "bhxy2", "nikke", "gakumas", "dotabyss"}
 DOTABYSS_INITIAL_REVISION = "8ec90d7b900b9feaaac35cd78498e928e2e2a067"
 REVISION_PROJECTS = {"pcr", "zzz", "dotabyss"}
+_MFW_GITHUB_RATE_LIMIT = re.compile(r"github release.*\bhttp (?:403\b.*\brate limit\b|429\b)", re.IGNORECASE)
 _PUBLIC_RELEASE_ASSETS = {
     "honkai3": lambda tag: f"Maa_bbb-win-x86_64-{tag}.zip",
+    "endfield": lambda tag: f"MaaEnd-win-x86_64-{tag}.zip",
     "genshin": lambda tag: f"BetterGI.Install.{tag.removeprefix('v')}.exe",
 }
 MODE_TEXT = {
@@ -67,6 +71,7 @@ class Target:
     with_uu: bool = False
     engine: str = ""
     import_channel: str = ""
+    github_stable: bool = False
 
     @property
     def id(self) -> str:
@@ -182,10 +187,12 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
             legacy_root = "pcr-script" if game == "pcr" else "MaaDotAbyss-v0.2.0"
             if legacy_root in backing.parts:
                 current = PCR_SOURCE_REVISION if game == "pcr" else DOTABYSS_INITIAL_REVISION
-    channel = (str((profile.get("Update") or {}).get("Channel") or "stable").strip().casefold()
-               if mode == "maabbb" and not follow_configured else "")
+    update = profile.get("Update") or {}
+    channel = str(update.get("Channel") or "stable").strip().casefold()
+    update_source = str(update.get("Source") or "GitHub").strip().casefold()
     return Target(game, uid, label, mode, current, source, follow, str(name).startswith("DailyClearHubUu"),
-                  import_channel=channel)
+                  import_channel=channel if mode == "maabbb" and not follow_configured else "",
+                  github_stable=update_source == "github" and channel == "stable")
 
 
 def discover(port: int, tools_root: Path) -> list[Target]:
@@ -254,6 +261,19 @@ def git_value(root: Path, *command: str) -> str:
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return reply.stdout.strip() if reply.returncode == 0 else ""
+
+
+def github_commit(repo: str, ref: str, env: dict) -> str:
+    reply = subprocess.run(
+        ["git.exe", "-c", "credential.helper=", "ls-remote", "--exit-code", f"https://github.com/{repo}.git", ref],
+        env={**env, "GIT_TERMINAL_PROMPT": "0"}, stdin=subprocess.DEVNULL, capture_output=True, timeout=35,
+    )
+    if reply.returncode:
+        raise ValueError(f"GitHub Git 查询提交失败（退出码 {reply.returncode}）· {repo}")
+    match = re.fullmatch(rb"([0-9a-f]{40})\t" + re.escape(ref.encode("ascii")), reply.stdout.strip())
+    if match is None:
+        raise ValueError(f"GitHub Git 未返回唯一的 {ref} 提交 · {repo}")
+    return match[1].decode("ascii")
 
 
 def pull_hub(root: Path, env: dict, log) -> None:
@@ -391,6 +411,37 @@ def maintain_maabbb(action, port, tools_root, target, release, tag_source, stage
     log(f"{target.label} · 已更新至 {tag}，乐土补丁文件校验通过 · 来源 {source}")
 
 
+def maintain_maaend_public(action, port, tools_root, target, report, release, stages, env, log) -> UpdateReport:
+    current_text = report.current or target.current
+    current = version_tuple(current_text)
+    candidate = version_tuple(release.tag)
+    if current is None:
+        raise ValueError(f"无法确认 MaaEnd 本机版本 {current_text or '未知'}")
+    if current >= candidate:
+        return UpdateReport(current_text, release.tag, False, False)
+    if action == "check":
+        return UpdateReport(current_text, release.tag, True, False)
+    ids = {target.script_id}
+    ensure_profiles_idle(port, ids)
+    if release.tag not in stages:
+        stages[release.tag] = prepare_maaend_release(
+            release, tools_root, lambda url, path: curl(url, env, destination=path), log,
+        )
+    ensure_profiles_idle(port, ids)
+    project = preview_mfw_project(port, target.script_id) or {}
+    ready = version_tuple(str(project.get("version") or ""))
+    if ready == candidate:
+        return UpdateReport(release.tag, release.tag, False, True)
+    if ready != current:
+        raise ValueError("MaaEnd 托管版本在下载期间发生变化，请重新运行开始更新")
+    sync_source(port, target.script_id, stages[release.tag])
+    project = preview_mfw_project(port, target.script_id) or {}
+    installed = str(project.get("version") or "")
+    if version_tuple(installed) != candidate:
+        raise ValueError(f"MaaEnd 导入后版本核对失败（目标 {release.tag}，托管当前 {installed or '未知'}）")
+    return UpdateReport(installed, release.tag, False, True)
+
+
 def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: dict, log) -> bool:
     targets = discover(port, tools_root)
     if not targets:
@@ -400,24 +451,35 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     env = proxy_env(proxy or default_proxy(port))
     hub_profiles = {target.script_id for target in targets if target.mode == "hub"}
     maa_profiles = [target for target in targets if target.mode == "maabbb"]
-    api_limit: UpdateHttpError | None = None
+    api_limited = False
 
     def github_api(path: str) -> dict:
-        nonlocal api_limit
-        if api_limit is not None:
-            raise ValueError(f"本轮 GitHub REST API 已限流，暂缓 {path} · {api_limit}")
+        nonlocal api_limited
+        if api_limited:
+            raise ValueError("本轮 GitHub REST API 已限流")
         url = f"https://api.github.com/{path}"
         try:
             data = json.loads(curl(url, env))
         except UpdateHttpError as exc:
             if exc.rate_limited:
-                api_limit = exc
+                api_limited = True
             raise
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"GitHub REST API 未返回有效 JSON · {url}") from exc
         if not isinstance(data, dict):
             raise ValueError(f"GitHub REST API 返回的元数据格式异常 · {url}")
         return data
+
+    def can_use_public_metadata(exc: ValueError) -> bool:
+        return api_limited or (
+            isinstance(exc, UpdateHttpError) and exc.connect < 400
+            and exc.status in (403, 404, 429, 500, 502, 503, 504)
+        )
+
+    @cache
+    def public_release(game: str) -> dict:
+        return public_latest_release(REPOSITORIES[game], _PUBLIC_RELEASE_ASSETS[game], lambda url: curl(url, env),
+                                     lambda url: curl(url, env, head=True))
 
     @cache
     def remote(game: str) -> dict:
@@ -426,15 +488,16 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
         try:
             return github_api(f"repos/{repo}/{path}")
         except ValueError as exc:
-            can_fallback = api_limit is not None or (
-                isinstance(exc, UpdateHttpError) and exc.connect < 400
-                and exc.status in (403, 404, 429, 500, 502, 503, 504)
-            )
-            if game not in _PUBLIC_RELEASE_ASSETS or not can_fallback:
+            if not can_use_public_metadata(exc):
                 raise
-            log(f"{repo} · 改用 GitHub 官方发布页读取版本、下载地址和 SHA-256 · {exc}")
-            return public_latest_release(repo, _PUBLIC_RELEASE_ASSETS[game], lambda url: curl(url, env),
-                                         lambda url: curl(url, env, head=True))
+            if game in REVISION_PROJECTS:
+                log(f"{repo} · 改用 Git 查询上游提交 · {exc}")
+                return {"sha": github_commit(repo, "HEAD", env)}
+            if game in _PUBLIC_RELEASE_ASSETS and game != "endfield":
+                log(f"{repo} · 改用 GitHub 官方发布页读取版本、下载地址和 SHA-256 · {exc}")
+                return public_release(game)
+            log(f"{repo} · 改用 GitHub 官方发布页读取版本 · {exc}")
+            return {"tag_name": public_latest_tag(repo, lambda url: curl(url, env, head=True))}
 
     @cache
     def maa_tag_source(tag: str) -> bytes:
@@ -459,7 +522,13 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     if action == "check" and any(target.mode == "hub" for target in targets):
         try:
             current = git_value(hub_root, "rev-parse", "HEAD")
-            latest = github_api(f"repos/{HUB_REPO}/commits/main")["sha"]
+            try:
+                latest = github_api(f"repos/{HUB_REPO}/commits/main")["sha"]
+            except ValueError as exc:
+                if not can_use_public_metadata(exc):
+                    raise
+                log(f"{HUB_REPO} · 改用 Git 查询 main 分支 · {exc}")
+                latest = github_commit(HUB_REPO, "refs/heads/main", env)
             log(f"Daily Clear Hub · 本机 {current[:12] or '未知'} → origin/main {latest[:12]} · "
                 f"{version_state(current, latest, revision=True)}")
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
@@ -470,6 +539,7 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     processed_hub_games = set()
     installed_hub_projects = []
     maa_stages = {}
+    maaend_stages = {}
     for target in targets:
         try:
             if target.mode == "maabbb":
@@ -484,6 +554,12 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                     set_update_proxy(port, target, proxy)
                 report = (mfw_update(port, target.script_id, action == "apply", log) if target.mode == "mfw"
                           else hsr_update(port, target.script_id, target.engine, action == "apply", log))
+                if (target.mode == "mfw" and target.game == "endfield" and target.github_stable
+                        and _MFW_GITHUB_RATE_LIMIT.search(report.reason)
+                        and (os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()).casefold() in {"amd64", "x86_64"}):
+                    log(f"{target.label} · AUTO-MAS 的 GitHub 查询被限流，改用官方发布页")
+                    report = maintain_maaend_public(action, port, tools_root, target, report,
+                                                   maaend_release(public_release("endfield")), maaend_stages, env, log)
                 state = report.reason or ("已更新" if report.updated else "有新版" if report.available else "当前版本已是最新")
                 log(f"{target.label} · 本机 {report.current or '未知'} → 上游 {report.latest or '未知'} · {state}")
                 if (report.reason and not report.latest) or (action == "apply" and report.available and not report.updated):
