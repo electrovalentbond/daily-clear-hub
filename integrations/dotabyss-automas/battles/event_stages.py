@@ -11,9 +11,10 @@ STORY_STAMINA = (588, 21, 115, 24)
 STORY_COST_ICON = "event_story_row_stamina"
 STORY_COSTS = (1127, 189, 93, 494)
 STORY_TITLE = (96, 13, 251, 46)
-STORY_STAGE_TAB = (871, 76, 182, 43)
-NORMAL_TAB = (805, 140, 111, 35)
+STORY_STAGE_TAB = (860, 70, 205, 52)
 HARD_TAB = (1035, 140, 92, 35)
+NORMAL_FILL = (806, 150, 15, 13)
+HARD_FILL = (1037, 150, 15, 13)
 
 
 def story_event(ui, frame):
@@ -26,33 +27,59 @@ def story_event(ui, frame):
     return bool(cv2.matchTemplate(region, anchor, cv2.TM_CCOEFF_NORMED).max() >= .90)
 
 
-def _difficulty_tab(frame, name, region):
+def _tab_label(frame, name, region, *, threshold=.88):
     x, y, width, height = region
     pixels = frame[y:y + height, x:x + width, 1]
     anchor = template(name)[:, :, 1]
-    # Both selected white and idle lavender labels are lighter than their fill in the green channel.
-    scores = cv2.matchTemplate(pixels, anchor, cv2.TM_CCOEFF_NORMED)
-    _, score, _, (left, top) = cv2.minMaxLoc(scores)
-    if score < .92:
+    # Unselected labels are tinted. The green channel keeps their contrast against the fill.
+    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(pixels, anchor, cv2.TM_CCOEFF_NORMED))
+    if score >= threshold:
+        return x + left, y + top, anchor.shape[1], anchor.shape[0]
+    return None
+
+
+def story_stage_tab(ui, frame):
+    """Read the Event Stages tab and whether it is selected."""
+    if not story_event(ui, frame):
         return None
-    height, width = anchor.shape
-    x, y = x + left, y + top
+    name = "event_stage_tab_active"
+    active = ui.find_bright(name, frame, region=STORY_STAGE_TAB, threshold=.88)
+    if active:
+        return active, True
+    idle = _tab_label(frame, "event_stage_tab_idle", STORY_STAGE_TAB)
+    if idle:
+        x, y, width, height = idle
+        pixels = frame[y:y + height, x:x + width]
+        blue, green, red = np.median(pixels, axis=(0, 1))
+        if blue >= 160 and green >= 105 and red <= 88:
+            if np.quantile(pixels.min(axis=2), .90) >= 175:
+                return idle, True
+        elif 65 <= blue <= 139 and 54 <= green <= 105 and 36 <= red <= 91:
+            return idle, False
+    return None
+
+
+def _difficulty_selected(frame, box):
+    x, y, width, height = box
     blue, green, red = np.median(frame[y:y + height, x:x + width], axis=(0, 1))
-    box = x, y, width, height
-    if 170 <= blue <= 225 and 77 <= green <= 125 and 88 <= red <= 141:
-        return box, True
-    if 35 <= blue <= 86 and 27 <= green <= 67 and 28 <= red <= 75:
-        return box, False
+    if 147 <= blue <= 233 and 70 <= green <= 139 and 83 <= red <= 150 and blue - red >= 45:
+        return True
+    if 30 <= blue <= 101 and 22 <= green <= 78 and 24 <= red <= 86 and blue - red <= 40:
+        return False
     return None
 
 
 def story_hard_tab(ui, frame):
     """Return the verified Hard control and its selection state."""
-    if not (story_event(ui, frame) and ui.find_bright("event_stage_tab_active", frame, region=STORY_STAGE_TAB)):
+    stage_tab = story_stage_tab(ui, frame)
+    if not (stage_tab and stage_tab[1]):
         return None
-    normal = _difficulty_tab(frame, "event_story_tab_normal", NORMAL_TAB)
-    hard = _difficulty_tab(frame, "event_story_tab_hard", HARD_TAB)
-    return hard if normal and hard and normal[1] != hard[1] else None
+    hard = _tab_label(frame, "event_story_tab_hard", HARD_TAB)
+    normal_selected = _difficulty_selected(frame, NORMAL_FILL)
+    hard_selected = _difficulty_selected(frame, HARD_FILL)
+    if hard and normal_selected is not None and hard_selected is not None and normal_selected != hard_selected:
+        return hard, hard_selected
+    return None
 
 
 def _hard_row_badge(ui, frame, stamina_icon):

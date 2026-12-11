@@ -9,12 +9,14 @@ from .event_detail import story_detail_balance_regions, story_skip_confirm
 from .event_guide import event_guide_button, event_guide_visible
 from .event_stages import (
     STORY_COST_ICON, STORY_COSTS, STORY_STAMINA, story_event, story_hard_evidence, story_hard_row, story_hard_tab,
+    story_stage_tab,
 )
 from .numbers import read_number
 
 
 EVENT_TITLE = (98, 14, 153, 52)
 CAROUSEL_DOTS = (745, 578, 282, 40)
+CAROUSEL_COVERED_DOT = (912, 582, 34, 15)
 BANNER_DATES = ((598, 554, 80, 25), (905, 554, 80, 25))
 CAROUSEL_NEXT = (1180, 480, 65, 65)
 CAROUSEL_PREVIOUS = (530, 480, 65, 65)
@@ -70,13 +72,12 @@ def _corridor_visible(ui, frame):
     return ui.find_bright("event_header", frame, region=EVENT_TITLE)
 
 
-def _event_visible(ui, frame):
-    return not event_guide_visible(ui, frame) and (story_event(ui, frame) or _corridor_visible(ui, frame))
-
-
 def _active_page_x(ui, frame):
     if _quest_visible(ui, frame):
         current = ui.find_bright("event_page_active", frame, region=CAROUSEL_DOTS)
+        if current is None:
+            # The floating event badge covers the last dot, leaving its shaded upper edge visible.
+            current = ui.find("event_page_active_covered", frame, region=CAROUSEL_COVERED_DOT, threshold=.88)
         if current:
             return current[0] + current[2] // 2
     return None
@@ -207,15 +208,21 @@ def _open_battle_event(ui):
 
 
 def _stage_tab(ui, frame):
-    if _event_visible(ui, frame):
+    if event_guide_visible(ui, frame):
+        return None
+    if _corridor_visible(ui, frame):
         return ui.find_bright("event_stage_tab_active", frame, region=EVENT_TAB)
-    return None
+    tab = story_stage_tab(ui, frame)
+    return tab[0] if tab and tab[1] else None
 
 
 def _stage_tab_button(ui, frame):
-    if _event_visible(ui, frame):
+    if event_guide_visible(ui, frame):
+        return None
+    if _corridor_visible(ui, frame):
         return ui.find("event_stage_tab_idle", frame, region=EVENT_TAB)
-    return None
+    tab = story_stage_tab(ui, frame)
+    return tab[0] if tab and not tab[1] else None
 
 
 def _mission_button(ui, frame):
@@ -224,27 +231,24 @@ def _mission_button(ui, frame):
 
 
 def _inspect_stages(ui, frame):
-    if not _event_visible(ui, frame):
-        return None
-    try:
-        ui.navigate(lambda _: None, lambda frame: _stage_tab(ui, frame) or _stage_tab_button(ui, frame),
-                    description="活动关卡入口", timeout=6)
-    except BattleError as exc:
-        if exc.status == "wrong_scene":
-            return None
-        raise
+    if not (_stage_tab(ui, frame) or _stage_tab_button(ui, frame)):
+        try:
+            ui.navigate(lambda _: None, lambda frame: _stage_tab(ui, frame) or _stage_tab_button(ui, frame),
+                        description="活动关卡入口", timeout=6)
+        except BattleError as exc:
+            if exc.status == "wrong_scene":
+                return None
+            raise
     frame = ui.navigate(lambda frame: _stage_tab_button(ui, frame), lambda frame: _stage_tab(ui, frame),
                         description="活动关卡页签", offsets=((0, 0), (-38, 0), (38, 0)))
     if _corridor_visible(ui, frame):
         return frame
 
     def hard_tab(frame):
-        if _stage_tab(ui, frame) and _mission_button(ui, frame):
-            return story_hard_tab(ui, frame)
-        return None
+        return story_hard_tab(ui, frame) if not event_guide_visible(ui, frame) else None
 
     try:
-        ui.navigate(lambda _: None, hard_tab, description="活动困难难度入口", timeout=6)
+        ui.navigate(lambda _: None, hard_tab, description="活动困难难度入口", timeout=8)
     except BattleError as exc:
         if exc.status == "wrong_scene":
             return None
@@ -259,7 +263,8 @@ def _inspect_stages(ui, frame):
     def hard_stages(frame):
         return hard_tab(frame) and story_hard_evidence(ui, frame)
 
-    ui.navigate(select_hard, lambda frame: (tab := hard_tab(frame)) and tab[1], description="活动困难难度")
+    ui.navigate(select_hard, lambda frame: (tab := hard_tab(frame)) and tab[1],
+                description="活动困难难度", offsets=((0, 0), (-28, 0), (28, 0)))
     try:
         return ui.navigate(lambda _: None, hard_stages, description="活动困难体力关卡", timeout=6)
     except BattleError as exc:
@@ -297,6 +302,8 @@ def _stamina_amount(frame, region, *, fraction=False, cutoff=None):
 
 def _pick_stamina_stage(ui, frame, stamina):
     story = story_event(ui, frame)
+    if not story and not _corridor_visible(ui, frame):
+        return None
     icon_name, region = (STORY_COST_ICON, STORY_COSTS) if story else ("event_row_stamina", STAGE_COSTS)
     candidates = []
     for icon in _positions(ui, icon_name, frame, region, axis=1):

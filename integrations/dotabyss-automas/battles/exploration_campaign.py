@@ -51,6 +51,11 @@ def campaign_attempts(ui, frame, label):
     if not ui.find("exploration_campaign_limit", frame,
                    region=(right + 24, y, 13, height), threshold=.90):
         return None
+    # The native small 6 can be missed by the generic glyph reader. The same
+    # raster appears on both sides of the slash, at independently bounded positions.
+    if ui.find("exploration_campaign_limit", frame,
+               region=(right + 7, y, 15, height), threshold=.94):
+        return CAMPAIGN_ATTEMPTS, CAMPAIGN_ATTEMPTS
     remaining = read_number(frame, (right + 8, y + 1, 12, height - 1), min_height=8, max_difference=.26)
     if remaining is not None and remaining > CAMPAIGN_ATTEMPTS:
         remaining = None

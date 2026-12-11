@@ -6,6 +6,7 @@ from unittest.mock import Mock, call, patch
 
 
 PROJECT = Path(__file__).resolve().parents[1] / "integrations" / "dotabyss-automas"
+IMAGES = Path(__file__).with_name("images")
 
 
 class TestDotAbyssExplorationCampaign(unittest.TestCase):
@@ -131,6 +132,27 @@ class TestDotAbyssExplorationCampaign(unittest.TestCase):
         ui = self.common.BattleUI(device)
         self.exploration._start_quest(ui, (1057, 529, 51, 24), campaign_count=4)
         self.assertEqual(device.click.call_args_list, [call(1082, 541), call(745, 649), call(2, 2)])
+
+    def test_native_full_counter_reaches_the_rightmost_detail_and_skips(self):
+        quest = self.quest_list(6, left=False)
+        counter = self.cv2.imread(str(IMAGES / "dotabyss_campaign_attempts_full.png"))
+        self.assertIsNotNone(counter)
+        height, width = counter.shape[:2]
+        quest[558:558 + height, 1024:1024 + width] = counter
+        detail = self.frame(("exploration_detail", 560, 33), ("exploration_skip", 588, 635))
+        prompt = self.frame(("exploration_skip_prompt", 495, 241), ("exploration_confirm_skip", 694, 488))
+        screens = [quest, detail, prompt, self.quest_list(5, left=False)]
+        device = Mock()
+        device.screenshot.side_effect = lambda: screens[0]
+        device.click.side_effect = lambda *_: screens.pop(0)
+        ui = self.common.BattleUI(device)
+
+        start, attempts = self.exploration._find_campaign_quest(ui, quest)
+        self.assertEqual((start, attempts), ((1057, 529, 51, 24), (6, 6)))
+        self.exploration._start_quest(ui, start, campaign_count=attempts[0])
+
+        self.assertEqual(device.click.call_args_list, [call(1082, 541), call(640, 648), call(743, 501)])
+        device.swipe.assert_not_called()
 
     def test_skip_accepts_bonus_then_a_decremented_list_without_a_reward_screen(self):
         quest = self.quest_list(4, left=False)

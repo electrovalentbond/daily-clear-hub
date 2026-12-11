@@ -16,13 +16,14 @@ class TestDotAbyssEvent(unittest.TestCase):
             import numpy as np
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
-                from battles import common, event, numbers
+                from battles import common, event, event_stages, numbers
         except ImportError as exc:
             self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
         self.cv2 = cv2
         self.np = np
         self.common = common
         self.event = event
+        self.story = event_stages
         self.glyphs = numbers._number_glyphs()
 
     def frame(self, *marks):
@@ -43,6 +44,57 @@ class TestDotAbyssEvent(unittest.TestCase):
     def corridor(self):
         return self.frame(("common_back", 14, 12), ("event_header", 108, 24),
                           ("event_stage_tab_active", 888, 88))
+
+    def story_stages(self, *, hard):
+        frame = self.frame(("common_back", 14, 12), ("event_story_title", 110, 24),
+                           ("event_stage_tab_active", 888, 88), ("event_story_tab_hard", 1048, 144),
+                           ("event_story_row_hard", 710, 190), ("event_story_row_stamina", 1145, 234),
+                           ("event_story_row_challenge", 1153, 210))
+        picked, idle = (197, 98, 114), (57, 44, 46)
+        for box, color in ((self.story.NORMAL_FILL, idle if hard else picked),
+                           (self.story.HARD_FILL, picked if hard else idle)):
+            x, y, width, height = box
+            frame[y:y + height, x:x + width] = color
+        return frame
+
+    def test_story_stage_tab_opens_then_selects_hard_without_a_mission_marker(self):
+        opening = self.frame(("common_back", 14, 12))
+        story = self.frame(("common_back", 14, 12), ("event_story_title", 110, 24),
+                           ("event_stage_tab_idle", 888, 88))
+        normal = self.story_stages(hard=False)
+        hard = self.story_stages(hard=True)
+        elapsed = 0
+        clicks = []
+
+        def frame():
+            if elapsed < .75:
+                return opening
+            if not clicks:
+                return story
+            return hard if len(clicks) == 3 else normal
+
+        def click(x, y):
+            clicks.append((x, y))
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        device = SimpleNamespace(screenshot=frame, click=click)
+        with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep):
+            opened = self.event._inspect_stages(self.common.BattleUI(device), opening)
+        self.assertIs(opened, hard)
+        self.assertEqual(len(clicks), 3)
+        self.assertTrue(870 <= clicks[0][0] <= 1056 and 77 <= clicks[0][1] <= 119)
+        self.assertTrue(all(985 <= x <= 1168 and 139 <= y <= 175 for x, y in clicks[1:]))
+
+    def test_normal_never_authorizes_spend_even_with_hard_row_pixels_still_visible(self):
+        normal = self.story_stages(hard=False)
+        ui = self.common.BattleUI(None)
+        self.assertFalse(self.story.story_hard_tab(ui, normal)[1])
+        self.assertFalse(self.story.story_hard_evidence(ui, normal))
+        self.assertFalse(self.event._stamina_stages(ui, normal))
+        self.assertIsNone(self.event._pick_stamina_stage(ui, normal, 480))
 
     def replay_carousel(self, scenes, result, *, ignored_taps=()):
         scenes = iter(scenes)
