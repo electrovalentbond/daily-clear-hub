@@ -41,6 +41,7 @@ class MaintenanceTest(unittest.TestCase):
         ):
             targets = maintenance.discover(36163, TOOLS)
         self.assertEqual([target.mode for target in targets], ["maabbb", "hub", "hub", "hsr", "bettergi", "zzz"])
+        self.assertEqual(targets[1].current, "d1eb2120599a5bc42ce934657f7788e1a8f0bfc3")
         self.assertTrue(targets[2].with_uu)
         self.assertFalse(targets[-1].view()["selectable"])
         self.assertEqual(targets[3].id, "starrail:hsr:M7A")

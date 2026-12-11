@@ -141,8 +141,18 @@ class VeryHardSweepTests(unittest.TestCase):
 
     def test_unexpected_cost_blocks_before_spending(self):
         self.serve([self.list], [self.detail], [89, 29, 27])
-        self.assertEqual(self.task.run()["status"], "blocked")
+        report = self.task.run()
+        self.assertEqual(report["status"], "blocked")
+        self.assertNotIn("pending_unreconciled", report)
         self.assertEqual(self.clicks(), ["高难"])
+
+    def test_failed_receipt_keeps_the_submitted_sweep_pending(self):
+        self.serve([self.list], [self.detail, self.preview], [89, 59, 27])
+        with patch.object(self.task, "settle", side_effect=UIError("没有确认回执")):
+            report = self.task.run()
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("没有确认回执", report["pending_unreconciled"])
+        self.assertEqual(self.clicks(), ["高难", "击败1只", "确认"])
 
     def test_multi_sweep_dialog_is_cancelled(self):
         self.preview.items.append(SimpleNamespace(text="扫荡2次", center=(500, 244), score=.99))

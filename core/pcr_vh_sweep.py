@@ -183,6 +183,7 @@ class SweepVeryHardBoss(BaseTask):
             return {"status": "unavailable", "reason": "当前活动不是带首领挑战券的旧版复刻地图"}
 
         self.report_progress("核对高难首领扫荡条件")
+        submitted = False
         try:
             screen = self.open_vh(runner)
             if screen is None:
@@ -218,9 +219,13 @@ class SweepVeryHardBoss(BaseTask):
                 ui.click(cancel)
                 raise EventUIError("确认内容超出一次高难扫荡范围，已取消")
             ui.save("vh_sweep_confirmation", preview)
+            submitted = True
             ui.click(confirm)
             self.settle(ui)
             return {"status": "complete", "swept": 1}
         except EventUIError as error:
             ui.save("vh_sweep_blocked")
-            return {"status": "blocked", "reason": str(error)}
+            report = {"status": "blocked", "reason": str(error)}
+            if submitted:
+                report["pending_unreconciled"] = f"高难首领扫荡已提交，回执未核实：{error}"
+            return report

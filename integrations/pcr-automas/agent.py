@@ -97,7 +97,12 @@ def individual_task(raw):
             not isinstance(activity, str) or activity not in ACTIVITY_TYPES for activity in activities
         ):
             raise ValueError("请至少选择一项活动类型")
-        settings = {"Activities": {"types": list(dict.fromkeys(activities))}}
+        settings = {
+            "Activities": {"types": list(dict.fromkeys(activities))},
+            "StoryEvent": {"bosses": False},
+        }
+    elif task == "clear_campaign_first_time":
+        settings = {"StoryEvent": {"bosses": False}}
     elif task == "recollection":
         options = settings.get("Recollection", {})
         if not isinstance(options, dict):
@@ -110,6 +115,8 @@ def individual_task(raw):
         settings = {"AbyssSubjugation": {
             "first_clear": False, "auto_equip_special": False, "on_demand_cultivation": False,
         }}
+    elif task == "team_battle":
+        settings = {"TeamBattle": {"damage_attacks": False}}
     else:
         settings = {}
     return (task, *args), settings

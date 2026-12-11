@@ -126,6 +126,18 @@ class PcrAutomasTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.agent.individual_task({"task": name, "args": [True]})
 
+    def test_existing_combat_tasks_keep_their_scope_after_upstream_update(self):
+        pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
+        for node, section, setting in (
+            ("DailyClearPcrCampaign", "StoryEvent", "bosses"),
+            ("DailyClearPcrCampaignFirstClear", "StoryEvent", "bosses"),
+            ("DailyClearPcrTeamBattle", "TeamBattle", "damage_attacks"),
+        ):
+            with self.subTest(node=node):
+                params = pipeline[node]["action"]["param"]["custom_action_param"]
+                _, settings = self.agent.individual_task(params)
+                self.assertIs(settings[section][setting], False)
+
     def test_individual_shop_purchase_needs_explicit_supported_items(self):
         payload = {"task": "shop_buy", "args": ['{"1":[1,2]}']}
         self.assertEqual((("shop_buy", {"1": [1, 2]}), {}), self.agent.individual_task(payload))

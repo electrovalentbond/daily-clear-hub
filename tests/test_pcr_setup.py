@@ -8,7 +8,7 @@ import yaml
 
 from core.config_loader import GameConfig
 from core.pcr_backend import check_pcr, run_pcr
-from core.pcr_setup import PCR_PACKAGE, PCR_SOURCE_REVISION, discover_pcr
+from core.pcr_setup import PCR_LEGACY_REVISION, PCR_PACKAGE, PCR_SOURCE_REVISION, discover_pcr
 
 
 class TestPcrDiscovery(unittest.TestCase):
@@ -18,10 +18,12 @@ class TestPcrDiscovery(unittest.TestCase):
         self.tools = Path(self.directory.name)
         self.game = GameConfig("公主连结", False, "native", 300, {})
 
-    def install_fixture(self, *, archive=False):
+    def install_fixture(self, *, archive=None):
         project = self.tools / "pcr-script"
-        if archive:
-            project = project / f"pcr-script-{PCR_SOURCE_REVISION}"
+        if archive == PCR_LEGACY_REVISION:
+            project /= f"pcr-script-{archive}"
+        elif archive:
+            project = self.tools / f"pcr-script-{archive[:7]}" / f"pcr-script-{archive}"
         for relative in (
             ".venv/Scripts/python.exe",
             "daily_task.py",
@@ -32,7 +34,7 @@ class TestPcrDiscovery(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
         adb = self.tools / "platform-tools" / "adb.exe"
-        adb.parent.mkdir()
+        adb.parent.mkdir(exist_ok=True)
         adb.touch()
         return project, adb.resolve()
 
@@ -85,8 +87,11 @@ class TestPcrDiscovery(unittest.TestCase):
 
     @patch("core.pcr_setup._adb_output")
     def test_discovers_project_installed_from_source_archive(self, adb_output):
-        project, _ = self.install_fixture(archive=True)
-        adb_output.side_effect = ["device-a\tdevice\n", "package:/data/app/com.bilibili.priconne/base.apk\n"]
+        old, _ = self.install_fixture(archive=PCR_LEGACY_REVISION)
+        available = ["device-a\tdevice\n", "package:/data/app/com.bilibili.priconne/base.apk\n"]
+        adb_output.side_effect = available * 2
+        self.assertEqual(old.resolve(), discover_pcr(self.game, self.tools).path("project_dir"))
+        project, _ = self.install_fixture(archive=PCR_SOURCE_REVISION)
 
         resolved = discover_pcr(self.game, self.tools)
 

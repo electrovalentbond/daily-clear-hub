@@ -90,7 +90,12 @@ def summarize_revival_parts(parts):
         status = "already_complete"
     else:
         status = "unavailable"
-    return {"status": status, "parts": parts, "pending": reasons}
+    result = {"status": status, "parts": parts, "pending": reasons}
+    unresolved = [f"{part}：{report['pending_unreconciled']}" for part, report in parts.items()
+                  if report.get("pending_unreconciled")]
+    if unresolved:
+        result["pending_unreconciled"] = " / ".join(unresolved)
+    return result
 
 
 def stage_title(screen, name):

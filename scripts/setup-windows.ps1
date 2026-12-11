@@ -159,9 +159,9 @@ function Install-ArchiveRelease([hashtable]$Release) {
 }
 
 $LegacyPcrRevision = 'd1eb2120599a5bc42ce934657f7788e1a8f0bfc3'
-$PcrRevision = $LegacyPcrRevision
+$PcrRevision = '1578d7b9d9f68e4a2b2f857428fb2257a5a643ea'
 $LegacyDotAbyssRevision = '8ec90d7b900b9feaaac35cd78498e928e2e2a067'
-$DotAbyssRevision = $LegacyDotAbyssRevision
+$DotAbyssRevision = '29bceee620e4c4fd37a7380816724c1d8f6944a5'
 $Releases = @{
     automas = @{
         Folder = 'AUTO-MAS-v5.8.0'
@@ -191,7 +191,7 @@ $Releases = @{
         Folder = if ($PcrRevision -eq $LegacyPcrRevision) { 'pcr-script' } else { "pcr-script-$($PcrRevision.Substring(0, 7))" }
         Entry = 'daily_task.py'
         Url = "https://github.com/Gibberer/pcr-script/archive/$PcrRevision.zip"
-        Sha256 = '12847c8dc80f99a3038d15cd1bc87e600f07c1454f9c28a4f2761774c3a18c16'
+        Sha256 = 'bbdb296caa3070ee479fb90f6d00ebde09953314911da2ef7e2fd548fdcdcdf6'
     }
     bhxy2 = @{
         Folder = 'MaaBH2-v0.3.9'
@@ -212,16 +212,16 @@ $Releases = @{
         Sha256 = '6909345d55ec61161cd0a1978d23ef61a6d608d6be42040fe42b3b298d6ab735'
     }
     gakumas = @{
-        Folder = 'MaaGakumasu-v1.5.4'
+        Folder = 'MaaGakumasu-v1.6.0'
         Entry = 'interface.json'
-        Url = 'https://github.com/SuperWaterGod/MaaGakumasu/releases/download/v1.5.4/MaaGakumasu-win-x86_64-v1.5.4.zip'
-        Sha256 = '0a622954a9bfb6becefa573c794193b03b70368c858ca17582dae3f3d598d29b'
+        Url = 'https://github.com/SuperWaterGod/MaaGakumasu/releases/download/v1.6.0/MaaGakumasu-win-x86_64-v1.6.0.zip'
+        Sha256 = '2cc12bc8392e19326f93d7fb03133ae8bf67f0e3d136ca8e09f43dfd2a2e14c1'
     }
     dotabyss = @{
         Folder = if ($DotAbyssRevision -eq $LegacyDotAbyssRevision) { 'MaaDotAbyss-v0.2.0' } else { "MaaDotAbyss-$($DotAbyssRevision.Substring(0, 7))" }
         Entry = 'run_gui.py'
         Url = "https://github.com/Azure-Sora/MaaDotAbyss/archive/$DotAbyssRevision.zip"
-        Sha256 = 'b511f075c4f4a972e3d90a259755b4acd77d2bf7f96e5fde1e421a58d71c6262'
+        Sha256 = 'd2ebca14eeda8d7ca442bf892e5aa16103311c7ca60a61af78a61003e83f90d6'
     }
 }
 
@@ -254,6 +254,7 @@ function Prepare-Pcr {
     Invoke-CheckedNative $Python @(
         '-m', 'pip', 'install', '--disable-pip-version-check', '-r', (Join-Path $Project 'requirements.txt')
     )
+    Invoke-CheckedNative $HubPython @((Join-Path $PSScriptRoot 'pcr_migrate_state.py'), $ToolsRoot, $Project)
 
     $AdapterSource = Join-Path $HubRoot 'integrations\pcr-automas'
     $Adapter = Join-Path $ToolsRoot 'pcr-automas'

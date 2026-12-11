@@ -1,5 +1,6 @@
 """Use daily sweeps for a verified two-part revival in the combined activity task."""
 
+from pcrscript.run_session import atomic_json
 from pcrscript.tasks.task_revival_event import RevivalEventOnce
 
 from core.pcr_revival_parts import current_part
@@ -40,8 +41,17 @@ class AutoMasRevivalEventOnce(RevivalEventOnce):
                 self.log(f"复刻{part}高难首领：{boss['reason']}")
             return summarize_revival_parts({"困难": hard, "高难": boss})
 
-        self.report.update(summarize_revival_parts(run_in_revival_parts(self, sweep_part)))
-        return self.report
+        try:
+            self.report.update(summarize_revival_parts(run_in_revival_parts(self, sweep_part)))
+            return self.report
+        except Exception as error:
+            self.report["status"] = "error"
+            self.report["pending"].append(str(error))
+            self.report["pending_unreconciled"] = f"复刻扫荡中断，消费结果未核实：{error}"
+            self.ui.save("error")
+            raise
+        finally:
+            atomic_json(self.ui.output / "report.json", self.report)
 
 
 def install_revival_campaign():

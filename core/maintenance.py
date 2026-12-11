@@ -22,7 +22,7 @@ from core.maintenance_maabbb import official_release as maabbb_release, prepare_
 from core.maintenance_maaend import official_release as maaend_release, prepare_release as prepare_maaend_release
 from core.maintenance_mas import UpdateReport, hsr_update, mfw_update, source_status, sync_source
 from core.maintenance_network import UpdateHttpError, curl
-from core.pcr_setup import PCR_SOURCE_REVISION
+from core.pcr_setup import PCR_LEGACY_REVISION
 
 
 HUB_REPO = "electrovalentbond/daily-clear-hub"
@@ -186,7 +186,7 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
         elif backing is not None and mode == "hub" and not current:
             legacy_root = "pcr-script" if game == "pcr" else "MaaDotAbyss-v0.2.0"
             if legacy_root in backing.parts:
-                current = PCR_SOURCE_REVISION if game == "pcr" else DOTABYSS_INITIAL_REVISION
+                current = PCR_LEGACY_REVISION if game == "pcr" else DOTABYSS_INITIAL_REVISION
     update = profile.get("Update") or {}
     channel = str(update.get("Channel") or "stable").strip().casefold()
     update_source = str(update.get("Source") or "GitHub").strip().casefold()
