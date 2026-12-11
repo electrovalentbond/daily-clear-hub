@@ -247,19 +247,50 @@ class MaintenanceTest(unittest.TestCase):
         standard = maintenance.Target("gakumas", "gaka", "学园偶像大师", "hub")
         uu = maintenance.Target("gakumas", "gaka-uu", "学园偶像大师（UU）", "hub", with_uu=True)
         pcr = maintenance.Target("pcr", "pcr", "PCR", "hub")
+        bh2 = maintenance.Target("bhxy2", "bh2", "崩坏 2", "hub", "0.3.6")
+        targets = [standard, uu, pcr, bh2]
         proxy = "http://127.0.0.1:7890"
+        log = Mock()
         with (
-            patch.object(maintenance, "discover", return_value=[standard, uu, pcr]),
+            patch.object(maintenance, "discover", return_value=targets),
             patch.object(maintenance, "ensure_profiles_idle") as idle,
             patch.object(maintenance, "pull_hub") as pull,
-            patch.object(maintenance, "apply_hub") as apply,
+            patch.object(maintenance, "apply_hub", side_effect=["1.5.4", HUB_SHA, "0.3.9"]) as apply,
+            patch.object(maintenance, "curl", side_effect=[
+                b'{"tag_name":"v1.6.0"}', json.dumps({"sha": UPSTREAM_SHA}).encode(), b'{"tag_name":"v0.3.9"}',
+            ]) as fetch,
         ):
             self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
-                            {"selected": [standard.id, uu.id, pcr.id], "proxy": proxy}, Mock()))
+                            {"selected": [target.id for target in targets], "proxy": proxy}, log))
         pull.assert_called_once()
-        idle.assert_called_once_with(36163, {"gaka", "gaka-uu", "pcr"})
-        self.assertEqual([item.args[3] for item in apply.call_args_list], [[standard, uu], [pcr]])
+        idle.assert_called_once_with(36163, {target.script_id for target in targets})
+        self.assertEqual([item.args[3] for item in apply.call_args_list], [[standard, uu], [pcr], [bh2]])
         self.assertEqual(apply.call_args.args[4]["HTTPS_PROXY"], proxy)
+        self.assertEqual(fetch.call_count, 3)
+        self.assertTrue(all(item.args[1]["HTTPS_PROXY"] == proxy for item in fetch.call_args_list))
+        self.assertEqual(log.call_args_list[-4:], [
+            call("本轮需 Hub 兼容的上游更新 · 2 项"),
+            call("学园偶像大师 · Hub 已适配 1.5.4 → 上游 v1.6.0"),
+            call(f"PCR · Hub 已适配 {HUB_SHA[:12]} → 上游 {UPSTREAM_SHA[:12]}"),
+            call("本轮开始更新结束，0 项无法完成"),
+        ])
+
+    def test_hub_summary_advises_when_upstream_version_is_unavailable(self):
+        target = maintenance.Target("bhxy2", "bh2", "崩坏 2", "hub", "0.3.6")
+        log = Mock()
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "ensure_profiles_idle"),
+            patch.object(maintenance, "pull_hub"),
+            patch.object(maintenance, "apply_hub", return_value="0.3.9"),
+            patch.object(maintenance, "curl", side_effect=ValueError("网络超时")),
+        ):
+            self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
+                            {"selected": [target.id], "proxy": "http://127.0.0.1:7890"}, log))
+        self.assertEqual(log.call_args_list[-2:], [
+            call("崩坏 2 · 无法确认是否需要 Hub 兼容 · 网络超时"),
+            call("本轮开始更新结束，0 项无法完成"),
+        ])
 
     def test_hub_update_keeps_ids_when_retargeting_managed_source(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -269,7 +300,8 @@ class MaintenanceTest(unittest.TestCase):
             same = root / "MaaGakumasu-v1.5.4-UU"
             for path in (new, same):
                 path.mkdir()
-                (path / "interface.json").touch()
+            (new / "interface.json").write_text('{"version":"1.5.5"}')
+            (same / "interface.json").write_text('{"version":"1.5.5"}')
             targets = [
                 maintenance.Target("gakumas", "regular", "普通", "hub", source=current, follow=True),
                 maintenance.Target("gakumas", "variant", "UU", "hub", source=same, follow=True, with_uu=True),
@@ -286,7 +318,8 @@ class MaintenanceTest(unittest.TestCase):
                 patch.object(maintenance.subprocess, "run", side_effect=process),
                 patch.object(maintenance, "sync_source") as sync,
             ):
-                maintenance.apply_hub(HUB, root, 36163, targets, {}, Mock())
+                installed = maintenance.apply_hub(HUB, root, 36163, targets, {}, Mock())
+            self.assertEqual(installed, "1.5.5")
             idle.assert_called_once_with(36163, {"regular", "variant"})
             self.assertEqual(sync.call_args_list, [call(36163, "regular", new), call(36163, "variant", None)])
 

@@ -111,6 +111,15 @@ def read_json(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def hub_source_version(game: str, source: Path) -> str:
+    if game in REVISION_PROJECTS:
+        return str(read_json(source / "local.json").get(f"{game}_revision") or "")
+    if game == "nikke":
+        installed = absolute_path(read_json(source / "local.json").get("nkas_root"))
+        return installed.name.removeprefix("NKAS-") if installed else ""
+    return str(read_json(source / "interface.json").get("version") or "")
+
+
 def read_profiles(port: int) -> list[tuple[str, str, dict]]:
     reply = _request(port, "/api/scripts/get", {})
     _check_success(reply, "读取托管列表")
@@ -200,8 +209,7 @@ def discover(port: int, tools_root: Path) -> list[Target]:
         elif kind == "MaaEndConfig" and (root := root or absolute_path(info.get("Path"))):
             targets.append(Target("endfield", uid, label, "maaend", str(read_json(root / "interface.json").get("version") or ""), root))
         elif kind == "GeneralConfig" and root and is_nkas_profile(profile):
-            installed = absolute_path(read_json(root / "local.json").get("nkas_root"))
-            current = installed.name.removeprefix("NKAS-") if installed else ""
+            current = hub_source_version("nikke", root)
             arguments = (profile.get("Script") or {}).get("Arguments") or ""
             mode = "hub" if hub_source("nikke", root, tools_root) else "source"
             targets.append(Target("nikke", uid, label, mode, current, root, with_uu="--uu" in arguments.split("|", 1)[0]))
@@ -270,7 +278,7 @@ def ensure_profiles_idle(port: int, script_ids: set[str]) -> None:
         raise ValueError("目标托管正在运行，等它结束后重试更新")
 
 
-def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log) -> None:
+def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log) -> str:
     game = targets[0].game
     ensure_profiles_idle(port, {item.script_id for item in targets})
     with TemporaryDirectory(prefix="dch-maintenance-") as temporary:
@@ -284,18 +292,20 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
         process = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
         if process.returncode:
             raise ValueError(f"Hub 安装步骤失败（PowerShell {process.returncode}），可用同一仓库的安装命令检查具体原因")
+        install = read_json(result).get(game, {})
+        base_source = absolute_path(install.get("source"))
         if game == "nikke":
             log("已刷新 NKAS 本机适配器和托管配置")
-            return
-        install = read_json(result).get(game, {})
-        for target in targets:
-            source = absolute_path(install.get("uu" if target.with_uu else "source"))
-            if not under(source, tools_root) or not (source / "interface.json").is_file():
-                raise ValueError("安装完成，但未找到本轮安装的 MFW 来源目录")
-            current = target.source
-            same = current is not None and current.resolve() == source.resolve()
-            sync_source(port, target.script_id, None if same and target.follow else source)
-            log(f"{target.label} · 已同步 Hub 安装的版本和资源")
+        else:
+            for target in targets:
+                source = absolute_path(install.get("uu")) if target.with_uu else base_source
+                if not under(source, tools_root) or not (source / "interface.json").is_file():
+                    raise ValueError("安装完成，但未找到本轮安装的 MFW 来源目录")
+                current = target.source
+                same = current is not None and current.resolve() == source.resolve()
+                sync_source(port, target.script_id, None if same and target.follow else source)
+                log(f"{target.label} · 已同步 Hub 安装的版本和资源")
+        return hub_source_version(game, base_source) if under(base_source, tools_root) else ""
 
 
 def version_tuple(value: str) -> tuple[int, ...] | None:
@@ -458,6 +468,7 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     hub_attempted = False
     hub_ready = False
     processed_hub_games = set()
+    installed_hub_projects = []
     maa_stages = {}
     for target in targets:
         try:
@@ -488,7 +499,9 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                     hub_ready = True
                 if not hub_ready:
                     raise ValueError("Hub 拉取未完成，已跳过安装")
-                apply_hub(hub_root, tools_root, port, [item for item in targets if item.game == target.game and item.mode == "hub"], env, log)
+                profiles = [item for item in targets if item.game == target.game and item.mode == "hub"]
+                installed = apply_hub(hub_root, tools_root, port, profiles, env, log)
+                installed_hub_projects.append((target, installed))
             elif action == "apply" and target.mode == "bettergi":
                 ensure_profiles_idle(port, {target.script_id})
                 installed = update_bettergi(target.source, remote(target.game), lambda url, path: curl(url, env, destination=path), log)
@@ -506,5 +519,31 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
             if action == "apply" and isinstance(exc, _ApiUnavailable):
                 log("无法确认当前后台更新是否已结束，已暂停本次剩余更新")
                 break
+
+    pending = []
+    for target, installed in installed_hub_projects:
+        try:
+            if not installed:
+                raise ValueError("缺少本轮安装的版本信息")
+            revision = target.game in REVISION_PROJECTS
+            latest = str(remote(target.game).get("sha" if revision else "tag_name") or "")
+            if not latest:
+                raise ValueError("上游未返回版本信息")
+            if revision:
+                if not latest.startswith(installed):
+                    pending.append((target.label, installed[:12], latest[:12]))
+            else:
+                local_version, upstream_version = version_tuple(installed), version_tuple(latest)
+                if local_version is None or upstream_version is None:
+                    raise ValueError(f"无法比较版本 {installed} 和 {latest}")
+                if upstream_version > local_version:
+                    pending.append((target.label, installed, latest))
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            log(f"{target.label} · 无法确认是否需要 Hub 兼容 · {exc}")
+
+    if pending:
+        log(f"本轮需 Hub 兼容的上游更新 · {len(pending)} 项")
+        for label, installed, latest in pending:
+            log(f"{label} · Hub 已适配 {installed} → 上游 {latest}")
     log(f"本轮{MAINT_NAMES[action]}结束，{failures} 项无法完成")
     return failures == 0
