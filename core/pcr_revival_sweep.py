@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from pcrscript.game_ui.abyss_subjugation import sweep_cost
 from pcrscript.game_ui.event_layout import event_layout
 from pcrscript.game_ui.screen import EventUIError, normalized
 from pcrscript.run_session import clock as time
@@ -24,6 +25,7 @@ STAMINA_AFTER = (707, 387, 767, 444)
 SWEEP_BUTTON = (675, 311, 828, 390)
 CONFIRM_TITLE = (270, 106, 690, 183)
 CONFIRM_BODY = (230, 180, 730, 328)
+CONFIRM_COST_LABELS = (240, 230, 410, 340)
 CONFIRM_BUTTON = (480, 334, 730, 407)
 UNSAFE_PROMPT = r"购买体力|体力回[复復]|体力恢复|恢复挑战次数|剩余挑战次数恢复|消耗宝石|扫荡券不足"
 LOCKED_SWEEP = r"未达(?:成|到)\s*3星|(?:3|三)星(?:评价)?通关后|(?:3|三)星(?:评价)?通关才|(?:3|三)星(?:评价)?通关可"
@@ -234,7 +236,7 @@ class MapHardSweep:
             raise EventUIError(f"复刻困难 {name} 的体力预览与扫荡次数不符")
         self.ui.save(f"revival_hard_{name}_plan", screen)
         self.ui.click(button)
-        self.settle(name, remaining - target)
+        self.settle(name, remaining - target, target, target * cost)
         if target < remaining:
             self.skip(name, f"现有体力或扫荡券不足，剩余 {remaining - target} 次")
         return target
@@ -244,7 +246,7 @@ class MapHardSweep:
         self.runner.log(f"跳过复刻困难 {name}：{reason}")
         return 0
 
-    def settle(self, name, expected_remaining):
+    def settle(self, name, expected_remaining, tickets, stamina):
         submitted = False
         saw_receipt = False
         for _ in range(40):
@@ -257,9 +259,20 @@ class MapHardSweep:
                 raise EventUIError("扫荡遇到资源或次数恢复提示，停止消费")
             if screen.find("扫荡券确认", CONFIRM_TITLE, exact=True):
                 if not submitted:
-                    prompt = normalized(screen.text(CONFIRM_BODY))
-                    if not all(word in prompt for word in ("扫荡券", "体力", "关卡")):
-                        raise EventUIError("复刻困难扫荡确认与体力、扫荡券计划不符")
+                    if screen.find(r"消耗体力|消耗(?:扫荡)?券", CONFIRM_COST_LABELS, exact=True):
+                        actual_tickets = sweep_cost(self.ui, screen, "消耗券")
+                        actual_stamina = sweep_cost(self.ui, screen, "消耗体力")
+                        if (actual_tickets, actual_stamina) != (tickets, stamina):
+                            self.ui.save(f"revival_hard_{name}_confirm_mismatch", screen)
+                            raise EventUIError(
+                                f"复刻困难 {name} 扫荡确认与计划不符（扫荡券 {actual_tickets}／{tickets}，"
+                                f"体力 {actual_stamina}／{stamina}，前者为识别结果，None 表示未读到）"
+                            )
+                    else:
+                        prompt = normalized(screen.text(CONFIRM_BODY))
+                        if not all(word in prompt for word in ("扫荡券", "体力", "关卡")):
+                            self.ui.save(f"revival_hard_{name}_confirm_unrecognized", screen)
+                            raise EventUIError(f"复刻困难 {name} 的扫荡确认内容无法核实")
                     button = screen.find("确认|确定|OK", CONFIRM_BUTTON, exact=True)
                     if button and screen.blue_button(button):
                         self.ui.save(f"revival_hard_{name}_confirm", screen)

@@ -41,6 +41,7 @@ class PCRRevivalSweepTest(unittest.TestCase):
     def setUp(self):
         self.revival = Mock()
         modules = {
+            "pcrscript.game_ui.abyss_subjugation": SimpleNamespace(sweep_cost=Mock()),
             "pcrscript.game_ui.event_layout": SimpleNamespace(event_layout=lambda _: None),
             "pcrscript.game_ui.screen": SimpleNamespace(EventUIError=EventUIError,
                                                        normalized=lambda text: "".join(text.split())),
@@ -105,11 +106,31 @@ class PCRRevivalSweepTest(unittest.TestCase):
                          [(878, 333), "使用2张", "确认", "跳过"])
         self.assertIn("剩余 1 次", self.runner.report["sweep_skipped"]["1-3"])
 
+    def test_legacy_cost_rows_confirm_only_the_planned_sweep(self):
+        confirmation = Frame(("扫荡券确认", 478, 141), ("消耗体力", 330, 247), ("消耗券", 330, 281),
+                             ("取消", 378, 370), ("确认", 591, 370))
+        with patch.object(self.sweep, "sweep_cost") as cost:
+            for actual_tickets, actual_stamina in ((1, 20), (2, 20), (1, 40), (1, None)):
+                with self.subTest(tickets=actual_tickets, stamina=actual_stamina):
+                    cost.reset_mock()
+                    self.ui.click.reset_mock()
+                    cost.side_effect = [actual_tickets, actual_stamina]
+                    self.ui.capture.side_effect = [confirmation, confirmation, self.detail(1)]
+                    if (actual_tickets, actual_stamina) == (1, 20):
+                        self.flow.settle("1-3", 1, 1, 20)
+                        self.ui.click.assert_called_once_with(confirmation.items[-1])
+                    else:
+                        with self.assertRaisesRegex(EventUIError, "扫荡确认与计划不符"):
+                            self.flow.settle("1-3", 1, 1, 20)
+                        self.ui.click.assert_not_called()
+                    self.assertEqual(cost.call_args_list, [call(self.ui, confirmation, "消耗券"),
+                                                           call(self.ui, confirmation, "消耗体力")])
+
     def test_replenish_prompt_never_confirms(self):
         self.ui.capture.return_value = Frame(("恢复挑战次数", 470, 144), ("取消", 370, 371),
                                              ("确认", 590, 371))
         with self.assertRaisesRegex(EventUIError, "停止消费"):
-            self.flow.settle("1-3", 0)
+            self.flow.settle("1-3", 0, 1, 20)
         self.assertEqual([call.args[0].text for call in self.ui.click.call_args_list], ["取消"])
 
     def test_reads_map_number_in_a_tight_crop_anchored_to_attempt_badge(self):
