@@ -1,0 +1,133 @@
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
+
+
+PROJECT = Path(__file__).resolve().parents[1] / "integrations" / "dotabyss-automas"
+FULL = frozenset({"food", "drink", "service"})
+SERVICE = frozenset({"service"})
+MISSING_FOOD = frozenset({"drink", "service"})
+
+
+class TestTavernFlow(unittest.TestCase):
+    def setUp(self):
+        try:
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common, tavern, tavern_board
+        except ImportError as exc:
+            if exc.name in {"numpy", "cv2"}:
+                self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+            raise
+        self.common = common
+        self.tavern = tavern
+        self.Card = tavern_board.Card
+        self.Board = tavern_board.Board
+
+    def offers(self, *cards):
+        return tuple(self.Card(category, percent, (100 + 100 * index, 620, 8, 8))
+                     for index, (category, percent) in enumerate(cards))
+
+    def test_five_turns_confirm_only_the_selected_card_and_live_staff(self):
+        used = set()
+        scenes = []
+        for turn, offers, before, after, chosen, staff in (
+            (1, (("drink", 10), ("food", 10), ("service", 5)), frozenset(), SERVICE, 2, 6),
+            (2, (("drink", 80), ("service", 10), ("food", 80)), SERVICE, MISSING_FOOD, 1, 8),
+            (3, (("food", 5), ("drink", 10), ("service", 80)), MISSING_FOOD, FULL, 0, 7),
+            (4, (("food", 5), ("drink", 10), ("service", 80)), FULL, FULL, 2, 0),
+            (5, (("food", 5), ("drink", 10), ("service", 80)), FULL, FULL, 2, 2),
+        ):
+            cards = self.offers(*offers)
+            available = frozenset(set(range(9)) - used)
+            choices = self.Board(turn, "cards", cards, (before,) * 9)
+            preview = self.Board(turn, "preview", cards, (after,) * 9, chosen)
+            skills = self.Board(turn, "skills", cards, (after,) * 9, chosen, available=available)
+            selected = self.Board(turn, "skills", cards, (after,) * 9, chosen,
+                                  available=available, selected_skill=staff)
+            for frame, expect in (
+                (choices, (104 + chosen * 100, 624)), (preview, (1184, 644)),
+                (skills, (224 + staff * 50, 104)), (selected, (1184, 644)),
+            ):
+                scenes.append((frame, expect))
+            used.add(staff)
+        receipt = object()
+        pending = iter([scenes[0], *scenes, (receipt, None)])
+        frame, expected = next(pending)
+        clock = 0
+        actions = []
+
+        def advance(seconds):
+            nonlocal clock
+            clock += seconds
+
+        def click(x, y):
+            nonlocal frame, expected
+            self.assertEqual((x, y), expected)
+            actions.append((x, y))
+            frame, expected = next(pending)
+
+        def board(_ui, frame):
+            return frame if isinstance(frame, self.Board) else None
+
+        def skill_button(_ui, frame, index):
+            if index in frame.available:
+                return 220 + index * 50, 100, 8, 8
+            return None
+
+        ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=click))
+        ui.close_overlays = lambda _frame: False
+        ui.report = Mock()
+        restart = Mock()
+        with (
+            patch.multiple(self.common, monotonic=lambda: clock, sleep=advance),
+            patch.multiple(self.tavern, read_board=board, read_turn=lambda ui, frame: frame.turn,
+                           read_phase=lambda ui, frame: frame.phase, skill_button=skill_button,
+                           next_button=Mock(return_value=(1180, 640, 8, 8)),
+                           decide_button=Mock(return_value=(1180, 640, 8, 8)),
+                           settlement_visible=lambda ui, frame: frame is receipt),
+            patch.object(self.tavern, "finish_tavern") as finish,
+        ):
+            self.assertEqual(self.tavern.run(ui, restart), "done")
+        self.assertIs(frame, receipt)
+        self.assertEqual(len(actions), 21)
+        self.assertEqual(actions[:2], [(304, 624), (304, 624)])
+        self.assertTrue(ui.submitted)
+        restart.assert_not_called()
+        finish.assert_called_once_with(ui)
+        self.assertEqual(ui.report.call_args_list, [
+            call("第4轮第三排技能已用完，改用可用的加分技能"),
+            call("第5轮第三排技能已用完，改用可用的加分技能"),
+        ])
+
+    def test_missing_fourth_round_buffs_restart_before_playing_and_stop_at_three(self):
+        cards = self.offers(("food", 5), ("drink", 10), ("service", 80))
+        fourth = self.Board(4, "cards", cards, (MISSING_FOOD,) * 9)
+        fifth = self.Board(5, "cards", cards, (FULL,) * 9)
+        actions = Mock()
+        ui = Mock()
+        actions.restart.return_value = ui
+        restart = actions.restart
+
+        with (
+            patch.object(self.tavern, "_open_board", return_value=fourth) as open_board,
+            patch.object(self.tavern, "_pick_card", actions.pick),
+            patch.object(self.tavern, "_confirm_card", actions.confirm),
+            patch.object(self.tavern, "_pick_skill", actions.skill),
+            patch.object(self.tavern, "_require_board", return_value=fifth),
+            patch.object(self.tavern, "finish_tavern", actions.finish),
+        ):
+            actions.pick.side_effect = lambda ui, board: self.Board(board.turn, "preview", cards, board.cells, 0)
+            actions.confirm.side_effect = lambda ui, board: (
+                self.Board(board.turn, "skills", cards, board.cells, 0), 5,
+            )
+            self.assertEqual(self.tavern.run(ui, restart), "done")
+        self.assertEqual(open_board.call_args_list, [call(ui, restarted=False)] + [call(ui, restarted=True)] * 3)
+        self.assertEqual(actions.method_calls[:4], [call.restart(ui)] * 3 + [call.pick(ui, fourth)])
+        actions.finish.assert_called_once_with(ui)
+        self.assertIn(call("酒馆已重开3次，第4轮仍有角色缺少增益，本次继续完成营业"), ui.report.call_args_list)
+
+
+if __name__ == "__main__":
+    unittest.main()

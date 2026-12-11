@@ -101,15 +101,15 @@ def _capture_after_resize(ui, target):
         sleep(.10)
 
 
-def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_failure=False) -> str:
+def _add_job_paths():
     # Isolated Python does not put the adapter's directory on sys.path.
     sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path.cwd())]
-    try:
-        from battles.common import SCENE_HEIGHT, SCENE_WIDTH, BattleError, BattleUI, SessionExpired
-        from battles.win32_window import WindowResizeError, resize_client_area
-        from dotabyss_agent.device import DeviceError, GameDevice, Toolkit
-    except (ImportError, OSError):
-        return "setup"
+
+
+def game_ui(hwnd, report, *, battle_task=False):
+    from battles.common import SCENE_HEIGHT, SCENE_WIDTH, BattleError, BattleUI
+    from battles.win32_window import WindowResizeError, resize_client_area
+    from dotabyss_agent.device import GameDevice, Toolkit
 
     target_size = SCENE_WIDTH, SCENE_HEIGHT
     original_size = None
@@ -137,21 +137,37 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
                 return park_cursor(self.hwnd)
             return False
 
+    device = BoundGameDevice()
+    if not device.ctrl.set_screenshot_use_raw_size(True):
+        raise BattleError("无法读取游戏窗口截图", status="window")
+    device.bring_to_front()
+    ui = BattleUI(device, battle_task=battle_task)
+    ui.report = report
+    return ui, original_size, target_size
+
+
+def _check_size(ui, original_size, target_size, report):
+    if original_size == target_size:
+        ui.capture()
+        return
+    width, height = _capture_after_resize(ui, target_size)
+    if (width, height) != target_size:
+        report(f"当前截图为 {width}×{height}，按兼容尺寸继续")
+    elif original_size is not None:
+        report(f"已将游戏客户区从 {original_size[0]}×{original_size[1]} 调整至 {width}×{height}")
+
+
+def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_failure=False) -> str:
+    _add_job_paths()
     try:
-        device = BoundGameDevice()
-        if not device.ctrl.set_screenshot_use_raw_size(True):
-            return "window"
-        device.bring_to_front()
-        ui = BattleUI(device, battle_task=task in BATTLE_HANDLERS)
-        ui.report = report
-        if original_size == target_size:
-            ui.capture()
-        else:
-            width, height = _capture_after_resize(ui, target_size)
-            if (width, height) != target_size:
-                report(f"当前截图为 {width}×{height}，按兼容尺寸继续")
-            elif original_size is not None:
-                report(f"已将游戏客户区从 {original_size[0]}×{original_size[1]} 调整至 {width}×{height}")
+        from battles.common import BattleError, SessionExpired
+        from dotabyss_agent.device import DeviceError
+    except (ImportError, OSError):
+        return "setup"
+
+    try:
+        ui, original_size, target_size = game_ui(hwnd, report, battle_task=task in BATTLE_HANDLERS)
+        _check_size(ui, original_size, target_size, report)
         if task == "prepare_home":
             ui.home()
             return "done"
@@ -172,7 +188,40 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
         return "setup"
 
 
+def tavern_pretask() -> int:
+    _add_job_paths()
+
+    def report(message):
+        print(message, flush=True)
+
+    try:
+        from battles.common import BattleError
+        from battles.tavern_restart import run_pretask
+        from dotabyss_agent.device import DeviceError, Toolkit
+    except (ImportError, OSError):
+        report("酒馆本机依赖未就绪，请重新安装 Dot Abyss 接入")
+        return 1
+
+    def attach(hwnd):
+        ui, original_size, target_size = game_ui(hwnd, report)
+        _check_size(ui, original_size, target_size, report)
+        return ui
+
+    try:
+        run_pretask(Path(__file__).resolve().parent, Toolkit, attach, report,
+                    lambda ui: save_failure_frame("tavern", ui, report))
+    except BattleError as exc:
+        report(str(exc))
+        return 1
+    except (DeviceError, OSError):
+        report("未能连接本次酒馆的像素深渊窗口")
+        return 1
+    return 0
+
+
 def main() -> None:
+    if sys.argv[1:] == ["--tavern"]:
+        raise SystemExit(tavern_pretask())
     parser = argparse.ArgumentParser()
     parser.add_argument("task")
     parser.add_argument("hwnd", type=int)

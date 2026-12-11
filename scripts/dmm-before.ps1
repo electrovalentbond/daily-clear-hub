@@ -5,7 +5,10 @@ param(
     [ValidateSet('gakumas', 'dotabyss')]
     [string]$Game,
     [string]$OptionsJson,
-    [switch]$WaitOnly
+    [switch]$WaitOnly,
+    [switch]$Tavern,
+    [ValidateSet('dotabyss_cl', 'dotabyss_x_cl')]
+    [string]$ResolveDotAbyssUri
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,7 +29,14 @@ $DmmGames = @{
     }
 }
 
-function Get-DmmLaunchUri([IO.FileInfo]$Shortcut) {
+function Get-DmmProduct([string]$Uri) {
+    $Protocol = '^dmmgameplayer://(?:play/[a-z0-9_-]+/(?<Product>[a-z0-9_-]+)/cl/win|(?<Product>[a-z0-9_-]+)/cl/general(?:/[a-z0-9_-]+)?)/?$'
+    if ($Uri -match $Protocol -and $Matches['Product'] -in $DmmGames[$Game].Products) {
+        return $Matches['Product'].ToLowerInvariant()
+    }
+}
+
+function Get-DmmLaunchUri([IO.FileInfo]$Shortcut, [string]$ExpectedProduct) {
     # Only resolve the DMM protocol URI. The shortcut itself may contain arbitrary commands.
     $Uri = $null
     if ($Shortcut.Extension -ieq '.url') {
@@ -49,19 +59,19 @@ function Get-DmmLaunchUri([IO.FileInfo]$Shortcut) {
         }
     }
 
-    $Protocol = '^dmmgameplayer://(?:play/[a-z0-9_-]+/(?<Product>[a-z0-9_-]+)/cl/win|(?<Product>[a-z0-9_-]+)/cl/general(?:/[a-z0-9_-]+)?)/?$'
-    if ($Uri -match $Protocol -and $Matches['Product'] -in $DmmGames[$Game].Products) {
+    $Product = Get-DmmProduct $Uri
+    if ($Product -and (-not $ExpectedProduct -or $Product -eq $ExpectedProduct)) {
         return $Uri
     }
 }
 
-function Resolve-DmmLaunchUri([hashtable]$Details, [string]$ConfiguredShortcut) {
+function Resolve-DmmLaunchUri([hashtable]$Details, [string]$ConfiguredShortcut, [string]$ExpectedProduct) {
     if ($ConfiguredShortcut) {
         $Shortcut = [Environment]::ExpandEnvironmentVariables($ConfiguredShortcut.Trim().Trim('"'))
         if ($Shortcut -notmatch '^[a-z]:\\' -or -not (Test-Path -LiteralPath $Shortcut -PathType Leaf)) {
             throw "找不到 DMM 快捷方式：$Shortcut。请填写已有的 .url 或 .lnk 文件完整路径。"
         }
-        $Uri = Get-DmmLaunchUri (Get-Item -LiteralPath $Shortcut)
+        $Uri = Get-DmmLaunchUri (Get-Item -LiteralPath $Shortcut) $ExpectedProduct
         if (-not $Uri) {
             throw "无法从快捷方式读取 $($Details.Name) 的 DMM 启动链接。请在 DMM GAMES PLAYER 重新创建游戏快捷方式。"
         }
@@ -77,7 +87,7 @@ function Resolve-DmmLaunchUri([hashtable]$Details, [string]$ConfiguredShortcut) 
             foreach ($Candidate in Get-ChildItem -LiteralPath $Desktop -File) {
                 if ($Candidate.Extension -in '.url', '.lnk' -and
                     $Candidate.BaseName.Normalize([Text.NormalizationForm]::FormKC) -in $Details.Names) {
-                    Get-DmmLaunchUri $Candidate
+                    Get-DmmLaunchUri $Candidate $ExpectedProduct
                 }
             }
         }
@@ -90,6 +100,14 @@ function Resolve-DmmLaunchUri([hashtable]$Details, [string]$ConfiguredShortcut) 
         throw "桌面有多个 $($Details.Name) 的 DMM 启动链接。请填写要用的快捷方式完整路径。"
     }
     throw "桌面找不到 $($Details.Name) 的 DMM 启动链接。请在 DMM GAMES PLAYER 的「マイゲーム」中创建游戏快捷方式，或填写已有快捷方式路径。"
+}
+
+function Save-DotAbyssLaunchUri([string]$Uri) {
+    $Product = Get-DmmProduct $Uri
+    if ($Game -eq 'dotabyss' -and $Product) {
+        $UriPath = Join-Path $PSScriptRoot "$Product.launch-uri"
+        [IO.File]::WriteAllText($UriPath, $Uri, [Text.UTF8Encoding]::new($false))
+    }
 }
 
 function Write-DmmLog([string]$Message) {
@@ -105,9 +123,44 @@ function Write-DmmLog([string]$Message) {
 }
 
 try {
+    if ($ResolveDotAbyssUri -and -not $OptionsJson) {
+        $OptionsJson = $env:DAILY_CLEAR_DOTABYSS_TAVERN_OPTIONS
+    }
     $Options = if ($OptionsJson) { ConvertFrom-Json -InputObject $OptionsJson }
     $ConfiguredShortcut = ([string]$Options.DailyClearHubDmmLaunchSettings.shortcut).Trim()
     $Details = $DmmGames[$Game]
+
+    if ($Tavern) {
+        $Installation = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'local.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $Project = [string]$Installation.dotabyss_root
+        $Python = Join-Path $Project '.venv\Scripts\python.exe'
+        if ($Game -ne 'dotabyss' -or -not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+            throw '找不到酒馆的 Dot Abyss Python 环境，请重新安装适配器并同步来源。'
+        }
+        $env:DAILY_CLEAR_DOTABYSS_TAVERN_OPTIONS = $OptionsJson
+        Push-Location -LiteralPath $Project
+        try {
+            & $Python -I -B -u -X utf8 (Join-Path $PSScriptRoot 'job.py') --tavern
+            $TavernResult = $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
+        exit $TavernResult
+    }
+
+    if ($ResolveDotAbyssUri) {
+        $TavernShortcut = ([string]$Options.DotAbyssTavernLaunch.shortcut).Trim()
+        $UriPath = Join-Path $PSScriptRoot "$ResolveDotAbyssUri.launch-uri"
+        if (-not $TavernShortcut -and (Test-Path -LiteralPath $UriPath -PathType Leaf)) {
+            $SavedUri = [IO.File]::ReadAllText($UriPath).Trim()
+            if ((Get-DmmProduct $SavedUri) -eq $ResolveDotAbyssUri) {
+                Write-DmmLog $SavedUri
+                exit 0
+            }
+        }
+        Write-DmmLog (Resolve-DmmLaunchUri $Details $TavernShortcut $ResolveDotAbyssUri)
+        exit 0
+    }
 
     Add-Type -TypeDefinition @'
 using System;
@@ -187,6 +240,9 @@ public static class DailyClearHubDmmWindow
     $Window = [DailyClearHubDmmWindow]::Find($Details.Class, $Details.Title)
     if ($Window -ne [IntPtr]::Zero -and [DailyClearHubDmmWindow]::CanUseInputDesktop()) {
         [DailyClearHubDmmWindow]::Restore($Window)
+        if ($Game -eq 'dotabyss' -and $ConfiguredShortcut) {
+            try { Save-DotAbyssLaunchUri (Resolve-DmmLaunchUri $Details $ConfiguredShortcut) } catch {}
+        }
         Write-DmmLog "DMM：沿用已打开的 $($Details.Name) 游戏窗口。"
         exit 0
     }
@@ -197,6 +253,7 @@ public static class DailyClearHubDmmWindow
         $Uri = Resolve-DmmLaunchUri $Details $ConfiguredShortcut
         Write-DmmLog "DMM：通过官方启动器请求启动 $($Details.Name)，等待游戏窗口。"
         Start-Process -FilePath $Uri
+        try { Save-DotAbyssLaunchUri $Uri } catch {}
     }
 
     $Wait = [Diagnostics.Stopwatch]::StartNew()

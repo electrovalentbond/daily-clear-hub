@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.6.1",
+    "version": "1.7.0",
     "description": "自动将绑定的日文 DMM 游戏客户区调整为 1280×720。启动、领奖和战斗均使用本地截图识别。",
     "controller": [
         {
@@ -29,6 +29,33 @@
     "agent": {
         "child_exec": "python",
         "child_args": ["-X", "utf8", "-u", "./agent.py"]
+    },
+    "pretask": [
+        {
+            "name": "DotAbyssTavern",
+            "label": "酒馆日常",
+            "description": "在绑定游戏窗口前完成一次免费酒馆营业。第4轮缺少增益时在本任务内重开，最多3次。",
+            "controller": ["Win32Front"],
+            "exec": "powershell",
+            "args": [
+                "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-File", "{PROJECT_DIR}/daily-clear-dmm.ps1", "-Game", "dotabyss", "-Tavern", "-OptionsJson"
+            ],
+            "option": ["DotAbyssTavernLaunch"]
+        }
+    ],
+    "option": {
+        "DotAbyssTavernLaunch": {
+            "type": "input",
+            "label": "酒馆重开设置",
+            "inputs": [
+                {
+                    "name": "shortcut",
+                    "label": "对应游戏版本的 DMM 快捷方式完整路径（可留空）",
+                    "default": ""
+                }
+            ]
+        }
     },
     "task": [
         {
