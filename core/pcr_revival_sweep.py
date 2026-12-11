@@ -17,6 +17,10 @@ from pcrscript.templates import ImageTemplate
 
 
 MAP_LABELS = (0, 135, 960, 465)
+MAP_STAGE = r"1-[1-5]"
+# These controls only appear in the opened legacy quest detail.
+PREVIOUS_STAGE = (25, 275)
+NEXT_STAGE = (940, 275)
 DETAIL_TITLE = (40, 23, 560, 81)
 ATTEMPTS = (850, 388, 945, 445)
 TICKETS = (830, 263, 925, 304)
@@ -93,24 +97,42 @@ def stage_title(screen, name):
     return screen.find(rf"(?:活动关卡|关卡)?{re.escape(name)}(?:\D.*)?", DETAIL_TITLE, exact=True)
 
 
-def map_stage_label(ui, screen, name):
+def map_stage_label(ui, screen, name, *, enlarged=None):
     pattern = re.escape(name)
     if label := screen.find(pattern, MAP_LABELS, exact=True):
         return label
-    enlarged = ui.read_region(screen, MAP_LABELS, classify=False)
+    if enlarged is None:
+        enlarged = ui.read_region(screen, MAP_LABELS, classify=False)
     if label := enlarged.find(pattern, MAP_LABELS, exact=True):
         return label
     # The attempts badge remains legible even when the white outlined stage
     # number merges with the map. Read just the number below and left of it.
-    for badge in enlarged.all(r"^[0-3]/3$", MAP_LABELS):
+    badges = []
+    for badge in screen.all(r"^[0-3]/3$", MAP_LABELS) + enlarged.all(r"^[0-3]/3$", MAP_LABELS):
         x, y = badge.center
-        roi = (max(0, x - 82), y + 44, x - 22, min(y + 79, 468))
-        if roi[0] >= roi[2] or roi[1] >= roi[3]:
+        if any(abs(x - seen_x) <= 4 and abs(y - seen_y) <= 4 for seen_x, seen_y in badges):
             continue
-        label = ui.read_region(screen, roi, classify=False).find(pattern, roi, exact=True)
-        if label and label.score >= .90:
-            return label
+        badges.append((x, y))
+        for left, top, right, bottom in ((75, 48, 32, 78), (82, 44, 22, 79)):
+            roi = (max(0, x - left), y + top, x - right, min(y + bottom, 468))
+            if roi[0] >= roi[2] or roi[1] >= roi[3]:
+                continue
+            label = ui.read_region(screen, roi, classify=False).find(pattern, roi, exact=True)
+            if label and label.score >= .90:
+                return label
     return None
+
+
+def nearby_stage(screen, enlarged, name):
+    wanted = int(name[-1])
+    candidates = []
+    for view in (screen, enlarged):
+        for item in view.all(rf"^{MAP_STAGE}$", MAP_LABELS):
+            seen = normalized(item.text)
+            if seen != name and item.score >= .90:
+                candidates.append(item)
+    return min(candidates, key=lambda item: (abs(int(normalized(item.text)[-1]) - wanted), -item.score),
+               default=None)
 
 
 def sweep_count(screen):
@@ -150,38 +172,66 @@ class MapHardSweep:
             timeout=12,
         )
 
+    def wait_stage_detail(self, name):
+        detail = self.ui.wait(
+            lambda frame: (
+                stage_title(frame, name)
+                and (frame.find("剩余挑战次数", (760, 355, 955, 447))
+                     or frame.find(LOCKED_SWEEP, (550, 244, 948, 401)))
+            ) or frame.find(LOCKED_STAGE, (240, 130, 720, 355)),
+            f"确认复刻困难 {name} 详情",
+            timeout=12,
+        )
+        if detail.find(LOCKED_STAGE, (240, 130, 720, 355)):
+            close = detail.find("取消|关闭", (250, 330, 710, 482), exact=True)
+            if close is None and not detail.find(UNSAFE_PROMPT, (200, 85, 800, 525)):
+                close = detail.find("确认|确定|OK", (250, 330, 710, 482), exact=True)
+            if close is None:
+                raise EventUIError(f"无法关闭复刻困难 {name} 的锁定提示")
+            self.ui.click(close)
+            return None
+        return detail
+
+    def open_map_stage(self, label):
+        x, y = label.center
+        self.ui.click((x, y - 55))
+        return self.wait_stage_detail(normalized(label.text))
+
     def stage(self, name):
         screen = self.open_hard()
-        # Most legacy maps expose all five hard nodes at once. Check both
-        # directions when a prior task or an event animation shifted the map.
         for shift in (1, -1, -1, 0):
-            label = map_stage_label(self.ui, screen, name)
+            label = screen.find(re.escape(name), MAP_LABELS, exact=True)
+            if label is None:
+                enlarged = self.ui.read_region(screen, MAP_LABELS, classify=False)
+                label = map_stage_label(self.ui, screen, name, enlarged=enlarged)
             if label:
-                self.ui.click((label.center[0], label.center[1] - 55))
-                detail = self.ui.wait(
-                    lambda frame: (
-                        stage_title(frame, name)
-                        and (frame.find("剩余挑战次数", (760, 355, 955, 447))
-                             or frame.find(LOCKED_SWEEP, (550, 244, 948, 401)))
-                    )
-                    or frame.find(LOCKED_STAGE, (240, 130, 720, 355)),
-                    f"确认复刻困难 {name} 详情",
-                    timeout=12,
-                )
-                if detail.find(LOCKED_STAGE, (240, 130, 720, 355)):
-                    close = detail.find("取消|关闭", (250, 330, 710, 482), exact=True)
-                    if close is None and not detail.find(UNSAFE_PROMPT, (200, 85, 800, 525)):
-                        close = detail.find("确认|确定|OK", (250, 330, 710, 482), exact=True)
-                    if close is None:
-                        raise EventUIError(f"无法关闭复刻困难 {name} 的锁定提示")
-                    self.ui.click(close)
+                detail = self.open_map_stage(label)
+                if detail is None:
                     self.skip(name, "关卡尚未开放")
-                    return None
+                return detail
+
+            # Small outlined labels may disappear from OCR while a different
+            # stage number remains readable. Navigate inside a verified detail.
+            neighbor = nearby_stage(screen, enlarged, name)
+            if neighbor and (detail := self.open_map_stage(neighbor)) is not None:
+                start = int(normalized(neighbor.text)[-1])
+                wanted = int(name[-1])
+                direction = 1 if wanted > start else -1
+                self.runner.log(f"复刻困难 {name} 地图编号未读到，从 1-{start} 的详情切换")
+                for number in range(start + direction, wanted + direction, direction):
+                    self.runner.check_deadline()
+                    self.ui.click(NEXT_STAGE if direction > 0 else PREVIOUS_STAGE)
+                    detail = self.wait_stage_detail(f"1-{number}")
+                    if detail is None:
+                        self.skip(name, f"切换到 1-{number} 时提示关卡尚未开放")
+                        return None
                 return detail
             if shift:
+                # A prior task or an animation can leave the map shifted.
                 start, end = ((230, 258), (730, 258)) if shift > 0 else ((730, 258), (230, 258))
                 self.ui.swipe(start, end)
                 screen = self.open_hard()
+        self.ui.save(f"revival_hard_{name}_map_unverified", screen)
         raise EventUIError(f"复刻困难地图未定位到 {name}")
 
     def remaining(self, screen, name):

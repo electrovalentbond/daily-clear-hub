@@ -79,8 +79,10 @@ def main(argv: list[str] | None = None) -> None:
     from pcrscript.runtime import load_config, print_report, run_script, select_driver, summarize_daily
     from pcrscript.tasks import TimeLimitTask, find_taskclass
     from core.pcr_revival_parts import install_revival_navigation
+    from core.pcr_startup import install_startup_compatibility
 
     install_revival_navigation()
+    install_startup_compatibility()
 
     exit_status = None
     with RunSession("daily"):

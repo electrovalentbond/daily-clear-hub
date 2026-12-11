@@ -246,6 +246,7 @@ class TestPCRIndividualJob(unittest.TestCase):
                 modules = {
                     module: SimpleNamespace(**{class_name: task_class}),
                     "core.pcr_revival_parts": SimpleNamespace(install_revival_navigation=Mock()),
+                    "core.pcr_startup": SimpleNamespace(install_startup_compatibility=Mock()),
                     "pcrscript.driver": SimpleNamespace(ADBDriver=ADBDriver),
                     "pcrscript.run_session": SimpleNamespace(RunSession=lambda _: nullcontext(), daily_result=Mock()),
                     "pcrscript.runtime": runtime,
@@ -259,6 +260,7 @@ class TestPCRIndividualJob(unittest.TestCase):
                 ):
                     pcr_automas_job.main(["--config", "daily_config.yml"])
                 self.assertIs(registered[task_name], task_class)
+                modules["core.pcr_startup"].install_startup_compatibility.assert_called_once_with()
                 runtime.run_script.assert_called_once_with(config)
                 runtime.print_report.assert_called_once_with(report)
 
@@ -285,6 +287,7 @@ class TestPCRIndividualJob(unittest.TestCase):
         )
         modules = {
             "core.pcr_revival_parts": SimpleNamespace(install_revival_navigation=Mock()),
+            "core.pcr_startup": SimpleNamespace(install_startup_compatibility=Mock()),
             "pcrscript.driver": SimpleNamespace(ADBDriver=ADBDriver),
             "pcrscript.run_session": SimpleNamespace(RunSession=failed_session, daily_result=Mock()),
             "pcrscript.runtime": runtime,
@@ -328,6 +331,7 @@ class TestPCRIndividualJob(unittest.TestCase):
                 )
                 modules = {
                     "core.pcr_revival_parts": SimpleNamespace(install_revival_navigation=Mock()),
+                    "core.pcr_startup": SimpleNamespace(install_startup_compatibility=Mock()),
                     "pcrscript.driver": SimpleNamespace(ADBDriver=ADBDriver),
                     "pcrscript.run_session": SimpleNamespace(
                         RunSession=Mock(return_value=nullcontext()), daily_result=result_writer,

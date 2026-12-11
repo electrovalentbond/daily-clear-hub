@@ -61,7 +61,7 @@ class PCRRevivalSweepTest(unittest.TestCase):
         self.ui.number.side_effect = lambda frame, roi: (
             int(item.text) if (item := frame.find(r"\d+", roi, exact=True)) else None
         )
-        self.ui.read_region.side_effect = lambda frame, _roi: frame
+        self.ui.read_region.side_effect = lambda frame, _roi, *, classify=True: frame
 
     def detail(self, remaining, *, stage="1-3", tickets="120", stamina="90", after="70", count=1):
         return Frame((f"活动关卡{stage}", 196, 46), ("剩余挑战次数", 851, 388),
@@ -141,9 +141,42 @@ class PCRRevivalSweepTest(unittest.TestCase):
         self.assertEqual(label.center, (71, 249))
         self.assertEqual(self.ui.read_region.call_args_list, [
             call(initial, self.sweep.MAP_LABELS, classify=False),
-            call(initial, (44, 234, 104, 269), classify=False),
+            call(initial, (51, 238, 94, 268), classify=False),
         ])
         self.ui.click.assert_not_called()
+
+    def test_missing_first_stage_label_can_use_the_previous_stage_in_detail(self):
+        screen = Frame(("1-3", 396, 408), ("1-2", 181, 416))
+        self.flow.open_hard = Mock(return_value=screen)
+        neighbor = self.detail(3, stage="1-2")
+        wanted = self.detail(3, stage="1-1")
+        detail_frames = iter([neighbor, wanted])
+
+        def wait(predicate, message, *, timeout):
+            frame = next(detail_frames)
+            if not predicate(frame):
+                raise EventUIError(message)
+            return frame
+
+        self.ui.wait.side_effect = wait
+        self.assertIs(self.flow.stage("1-1"), wanted)
+        self.assertEqual(self.ui.click.call_args_list, [call((181, 361)), call(self.sweep.PREVIOUS_STAGE)])
+        self.ui.swipe.assert_not_called()
+
+    def test_first_stage_still_requires_a_matching_detail_title(self):
+        screen = Frame(("1-2", 181, 416))
+        self.flow.open_hard = Mock(return_value=screen)
+        wrong = self.detail(3, stage="1-2")
+
+        def wait(predicate, message, *, timeout):
+            if not predicate(wrong):
+                raise EventUIError(message)
+            return wrong
+
+        self.ui.wait.side_effect = wait
+        with self.assertRaisesRegex(EventUIError, "确认复刻困难 1-1 详情"):
+            self.flow.stage("1-1")
+        self.assertEqual(self.ui.click.call_args_list, [call((181, 361)), call(self.sweep.PREVIOUS_STAGE)])
 
     def test_split_starts_on_visible_part_and_does_not_switch_after_block(self):
         screen = Frame()
