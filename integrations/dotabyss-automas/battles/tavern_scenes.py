@@ -48,24 +48,25 @@ def start_button(ui, frame):
     left, top, width, height = OPENING_LABEL
     blue, green, red = cv2.split(frame[top:top + height, left:left + width])
     ink = ((green < 150) & (red < 170)).astype(np.uint8) * 255
-    # The game's native button glyphs also provide the exact shapes of 開 and 始.
-    glyphs = template("tavern_scene_free_glyphs")[:, :, 0]
-    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(ink, glyphs, cv2.TM_CCOEFF_NORMED))
-    if score < .52:
-        return None
-
-    height, width = glyphs.shape
-    split = width // 2
-    # 営業 is shared with the replay label. Verify 開始 independently.
-    ending = ink[y:y + height, x + split:x + width]
-    if cv2.matchTemplate(ending, glyphs[:, split:], cv2.TM_CCOEFF_NORMED)[0, 0] < .51:
-        return None
-
     gold = (blue < 125) & (green >= 150) & (red >= 225)
-    around_label = gold[max(y - 5, 0):y + height + 5, max(x - 8, 0):x + width + 8]
-    if np.mean(around_label) < .40:
-        return None
-    return left + x, top + y, width, height
+    # The game's native button glyphs also provide the exact shapes of 開 and 始.
+    native = template("tavern_scene_free_glyphs")[:, :, 0]
+    for glyphs in (native, cv2.resize(native, (83, 18))):
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(ink, glyphs, cv2.TM_CCOEFF_NORMED))
+        if score < .52:
+            continue
+
+        height, width = glyphs.shape
+        split = width // 2
+        # 営業 is shared with the replay label. Verify 開始 independently.
+        ending = ink[y:y + height, x + split:x + width]
+        if cv2.matchTemplate(ending, glyphs[:, split:], cv2.TM_CCOEFF_NORMED)[0, 0] < .51:
+            continue
+
+        around_label = gold[max(y - 5, 0):y + height + 5, max(x - 8, 0):x + width + 8]
+        if np.mean(around_label) >= .40:
+            return left + x, top + y, width, height
+    return None
 
 
 def open_tavern(ui):

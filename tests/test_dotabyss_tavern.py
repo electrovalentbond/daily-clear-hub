@@ -6,6 +6,7 @@ from unittest.mock import Mock, call, patch
 
 
 PROJECT = Path(__file__).resolve().parents[1] / "integrations" / "dotabyss-automas"
+IMAGES = Path(__file__).with_name("images")
 FULL = frozenset({"food", "drink", "service"})
 SERVICE = frozenset({"service"})
 MISSING_FOOD = frozenset({"drink", "service"})
@@ -14,20 +15,35 @@ MISSING_FOOD = frozenset({"drink", "service"})
 class TestTavernFlow(unittest.TestCase):
     def setUp(self):
         try:
+            import cv2
+
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
-                from battles import common, tavern, tavern_board
+                from battles import common, tavern, tavern_board, tavern_scenes
         except ImportError as exc:
             if exc.name in {"numpy", "cv2"}:
                 self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
             raise
         self.common = common
+        self.cv2 = cv2
         self.tavern = tavern
+        self.scenes = tavern_scenes
         self.Card = tavern_board.Card
         self.Board = tavern_board.Board
 
     def offers(self, *cards):
         return tuple(self.Card(category, percent, (100 + 100 * index, 620, 8, 8))
                      for index, (category, percent) in enumerate(cards))
+
+    def test_free_entry_accepts_the_narrower_native_opening_label(self):
+        frame = self.cv2.imread(str(IMAGES / "dotabyss_tavern_free_entry.png"))
+        self.assertIsNotNone(frame)
+        ui = self.common.BattleUI(None)
+        box = self.scenes.start_button(ui, frame)
+        self.assertIsNotNone(box)
+        x, y, width, height = box
+        self.assertTrue(1110 <= x + width // 2 <= 1220)
+        self.assertTrue(245 <= y + height // 2 <= 305)
+        self.assertIsNone(self.scenes.start_button(ui, frame // 2))
 
     def test_five_turns_confirm_only_the_selected_card_and_live_staff(self):
         used = set()
