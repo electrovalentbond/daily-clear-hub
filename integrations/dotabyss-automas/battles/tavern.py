@@ -4,8 +4,8 @@ from .common import BattleError
 from .tavern_board import decide_button, next_button, read_board, read_phase, read_turn, skill_button
 from .tavern_policy import MAX_RESTARTS, all_buffed, choose_card, choose_skill, should_restart
 from .tavern_scenes import (
-    finish_tavern, finished_today, open_tavern, replay_visible, settlement_visible, skip_replay, start_tavern,
-    tavern_visible,
+    finish_tavern, finished_today, free_confirmation_visible, open_tavern, replay_visible, settlement_visible,
+    skip_replay, start_tavern, tavern_visible,
 )
 
 
@@ -39,7 +39,7 @@ def _open_board(ui, *, restarted):
         if finished_today(ui, frame):
             ui.report("今天的免费酒馆已完成，跳过额外营业")
             return None
-        if tavern_visible(ui, frame):
+        if tavern_visible(ui, frame) or free_confirmation_visible(ui, frame):
             frame = start_tavern(ui, lambda frame: _board_at(ui, frame, 1, "cards"))
     board = _require_board(ui, frame)
     if restarted and (board.turn != 1 or board.phase != "cards"):

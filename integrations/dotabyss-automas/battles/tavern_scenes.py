@@ -3,11 +3,15 @@
 import cv2
 import numpy as np
 
-from .common import template
+from .claims import _gold_button
+from .common import CONFIRM_TITLE, template
 
 
 OPENING_LABEL = (1100, 243, 134, 66)
 REPLAY_TICKET = (1129, 279, 44, 37)
+FREE_CONFIRM_TITLE = (591, 191, 98, 55)
+FREE_CONFIRM_BODY = (460, 318, 357, 59)
+FREE_CONFIRM_START = (659, 449, 168, 60)
 
 
 def tavern_visible(ui, frame):
@@ -22,6 +26,24 @@ def replay_visible(ui, frame):
         ui.find_bright("tavern_scene_replay_done", frame, region=(455, 165, 360, 48))
         and ui.find_bright("tavern_scene_replay_cost", frame, region=(355, 282, 562, 61))
     )
+
+
+def free_confirmation_visible(ui, frame):
+    """Identify the prompt to start today's free tavern game."""
+    return bool(
+        ui.find_bright("tavern_scene_free_confirm_title", frame, region=FREE_CONFIRM_TITLE)
+        and ui.find_bright("tavern_scene_free_confirm_body", frame, region=FREE_CONFIRM_BODY,
+                           threshold=.88)
+        and not replay_visible(ui, frame)
+    )
+
+
+def free_confirmation_button(ui, frame):
+    if not free_confirmation_visible(ui, frame):
+        return None
+    button = ui.find("tavern_scene_free_confirm_start", frame, region=FREE_CONFIRM_START,
+                     threshold=.90)
+    return button if button and _gold_button(frame, button) else None
 
 
 def settlement_visible(ui, frame):
@@ -41,6 +63,8 @@ def finished_today(ui, frame):
 def start_button(ui, frame):
     """Find only the enabled 営業開始 button on the tavern's main screen."""
     if (not tavern_visible(ui, frame)
+            or replay_visible(ui, frame)
+            or ui.find_bright("common_exit_title", frame, region=CONFIRM_TITLE, threshold=.87)
             or ui.find("tavern_scene_paid", frame, region=OPENING_LABEL, threshold=.85)
             or ui.find("tavern_scene_ticket", frame, region=REPLAY_TICKET)):
         return None
@@ -71,7 +95,8 @@ def start_button(ui, frame):
 
 def open_tavern(ui):
     def arrived(frame):
-        return tavern_visible(ui, frame) or replay_visible(ui, frame) or settlement_visible(ui, frame)
+        return (tavern_visible(ui, frame) or free_confirmation_visible(ui, frame)
+                or replay_visible(ui, frame) or settlement_visible(ui, frame))
 
     frame = ui.read_scene()
     if arrived(frame):
@@ -89,10 +114,20 @@ def open_tavern(ui):
 
 def start_tavern(ui, active):
     """Start the free daily game and wait for the caller's verified turn scene."""
-    return ui.navigate(
+    frame = ui.navigate(
         lambda frame: start_button(ui, frame),
+        lambda frame: active(frame) or free_confirmation_visible(ui, frame),
+        description="酒场免费营业入口",
+        timeout=22,
+        submit=True,
+        dismiss_popups=False,
+    )
+    if active(frame):
+        return frame
+    return ui.navigate(
+        lambda frame: free_confirmation_button(ui, frame),
         active,
-        description="免费营业进入出牌界面",
+        description="确认免费营业并进入出牌界面",
         timeout=22,
         submit=True,
         dismiss_popups=False,

@@ -16,6 +16,7 @@ class TestTavernFlow(unittest.TestCase):
     def setUp(self):
         try:
             import cv2
+            import numpy as np
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
                 from battles import common, tavern, tavern_board, tavern_scenes
@@ -24,7 +25,7 @@ class TestTavernFlow(unittest.TestCase):
                 self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
             raise
         self.common = common
-        self.cv2 = cv2
+        self.cv2, self.np = cv2, np
         self.tavern = tavern
         self.scenes = tavern_scenes
         self.Card = tavern_board.Card
@@ -34,9 +35,21 @@ class TestTavernFlow(unittest.TestCase):
         return tuple(self.Card(category, percent, (100 + 100 * index, 620, 8, 8))
                      for index, (category, percent) in enumerate(cards))
 
-    def test_free_entry_accepts_the_narrower_native_opening_label(self):
+    def free_entry(self):
         frame = self.cv2.imread(str(IMAGES / "dotabyss_tavern_free_entry.png"))
         self.assertIsNotNone(frame)
+        return frame
+
+    def confirmation_frame(self, name, background):
+        crop = self.cv2.imread(str(IMAGES / f"dotabyss_tavern_{name}_confirmation.png"))
+        self.assertIsNotNone(crop)
+        frame = background.copy()
+        height, width = crop.shape[:2]
+        frame[185:185 + height, 334:334 + width] = crop
+        return frame
+
+    def test_free_entry_accepts_the_narrower_native_opening_label(self):
+        frame = self.free_entry()
         ui = self.common.BattleUI(None)
         box = self.scenes.start_button(ui, frame)
         self.assertIsNotNone(box)
@@ -44,6 +57,79 @@ class TestTavernFlow(unittest.TestCase):
         self.assertTrue(1110 <= x + width // 2 <= 1220)
         self.assertTrue(245 <= y + height // 2 <= 305)
         self.assertIsNone(self.scenes.start_button(ui, frame // 2))
+
+    def test_free_open_retries_only_the_verified_confirmation_and_reaches_turn_one(self):
+        room = self.free_entry()
+        confirmation = self.confirmation_frame("free", room // 2)
+        first_turn = self.np.zeros_like(room)
+        board = self.Board(1, "cards", self.offers(("food", 5)), (frozenset(),) * 9)
+        opening_tap = (1164, 280)
+        confirm_tap = (743, 479)
+
+        for initial, taps in (
+            (room, [opening_tap, confirm_tap, confirm_tap]),
+            (confirmation, [confirm_tap, confirm_tap]),
+        ):
+            with self.subTest(resume_on_confirmation=initial is confirmation):
+                frame, elapsed = initial, 0
+                clicks = []
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                def click(x, y):
+                    nonlocal frame
+                    index = len(clicks)
+                    self.assertEqual((x, y), taps[index])
+                    clicks.append(elapsed)
+                    # The first confirmation click is ignored by the game.
+                    frame = first_turn if len(clicks) == len(taps) else confirmation
+
+                ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=click))
+                with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=advance), patch.multiple(
+                    self.tavern, read_turn=lambda _ui, frame: 1 if frame is first_turn else None,
+                    read_board=lambda _ui, frame: board if frame is first_turn else None,
+                ):
+                    self.assertIs(self.tavern._open_board(ui, restarted=False), board)
+
+                self.assertIs(frame, first_turn)
+                self.assertEqual(len(clicks), len(taps))
+                self.assertGreaterEqual(clicks[-1] - clicks[-2], self.common.SUBMIT_RETRY_SECONDS)
+
+    def test_replay_and_game_exit_cannot_confirm_a_free_tavern_game(self):
+        room = self.free_entry()
+        replay = room.copy()
+        for name, x, y in (("tavern_scene_replay_done", 468, 173), ("tavern_scene_replay_cost", 366, 295)):
+            asset = self.common.template(name)
+            height, width = asset.shape[:2]
+            replay[y:y + height, x:x + width] = asset
+        exit_dialog = self.confirmation_frame("exit", room)
+
+        for dialog in (replay, exit_dialog):
+            with self.subTest(paid_replay=dialog is replay):
+                frame, elapsed = room, 0
+                clicks = []
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                def click(x, y):
+                    nonlocal frame
+                    clicks.append((x, y))
+                    frame = dialog
+
+                ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=click))
+                self.assertFalse(self.scenes.free_confirmation_visible(ui, dialog))
+                self.assertIsNone(self.scenes.free_confirmation_button(ui, dialog))
+                self.assertIsNone(self.scenes.start_button(ui, dialog))
+                with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=advance):
+                    with self.assertRaises(self.common.BattleError) as error:
+                        self.scenes.start_tavern(ui, lambda _frame: False)
+
+                self.assertEqual(error.exception.status, "blocked")
+                self.assertEqual(clicks, [(1164, 280)])
 
     def test_five_turns_confirm_only_the_selected_card_and_live_staff(self):
         used = set()
