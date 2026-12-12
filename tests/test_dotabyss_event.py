@@ -260,6 +260,54 @@ class TestDotAbyssEvent(unittest.TestCase):
         frame[566:601, 834:871] = 0
         self.assertIsNone(self.event._detail_balances(ui, frame, 40))
 
+    def test_story_detail_reads_native_balances_after_window_normalization(self):
+        frame = self.cv2.imread(str(IMAGES / "dotabyss_story_event_detail_balance.png"))
+        self.assertIsNotNone(frame)
+        ui = self.common.BattleUI(None)
+        for width in range(1275, 1286):
+            with self.subTest(width=width):
+                scene = self.cv2.resize(self.cv2.resize(frame, (width, 720)), (1280, 720))
+                self.assertEqual(self.event._detail_balances(ui, scene, 40), (863, 823))
+                self.assertIsNone(self.event._detail_balances(ui, scene, 41))
+
+    def test_opening_story_detail_waits_through_transient_unreadable_stage_cost(self):
+        stages = self.cv2.imread(str(IMAGES / "dotabyss_story_event_hard_stamina.png"))
+        detail = self.cv2.imread(str(IMAGES / "dotabyss_story_event_detail_balance.png"))
+        self.assertIsNotNone(stages)
+        self.assertIsNotNone(detail)
+        transition = stages.copy()
+        transition[369:379, 1172:1216] //= 10
+        elapsed = 0
+        clicks = []
+
+        def screenshot():
+            if not clicks:
+                return stages
+            return transition if elapsed < clicks[0] + 1 else detail
+
+        def click(x, y):
+            self.assertEqual((x, y), (1173, 357))
+            self.assertFalse(clicks)
+            clicks.append(elapsed)
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        ui = self.common.BattleUI(SimpleNamespace(screenshot=screenshot, click=click))
+        self.assertTrue(self.event._stamina_stages(ui, transition))
+        with self.assertRaisesRegex(self.common.BattleError, "无法核对活动关卡的体力消耗"):
+            self.event._pick_stamina_stage(ui, transition, 383)
+        stage = self.event._pick_stamina_stage(ui, stages, self.event._event_stamina(ui, stages))
+        with (
+            patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep),
+            patch.object(self.event, "_sweep_stage") as sweep,
+        ):
+            self.event._run_stage(ui, stage)
+
+        self.assertEqual(len(clicks), 1)
+        sweep.assert_called_once_with(ui, 40)
+
     def test_story_sweep_checks_exact_maximum_and_spend_after_window_normalization(self):
         frame = self.cv2.imread(str(IMAGES / "dotabyss_story_event_sweep.png"))
         self.assertIsNotNone(frame)

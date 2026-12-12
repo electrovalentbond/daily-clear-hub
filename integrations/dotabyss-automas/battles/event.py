@@ -45,6 +45,10 @@ MISSION_TABS = (
 )
 
 
+class _StageCostUnreadable(BattleError):
+    """A visible event row did not yield a verified stamina cost."""
+
+
 def _positions(ui, name, frame, region, *, axis, threshold=0.90):
     """Find non-overlapping instances along a single row or column."""
     remaining = [region]
@@ -329,7 +333,7 @@ def _pick_stamina_stage(ui, frame, stamina):
             click_x, click_y = x + w, y - 9
             cost = read_number(frame, (x + w, y - 3, 1217 - x - w, h + 4))
         if cost is None:
-            raise BattleError("无法核对活动关卡的体力消耗")
+            raise _StageCostUnreadable("无法核对活动关卡的体力消耗")
         if 0 < cost <= stamina:
             candidates.append((cleared, click_x, click_y, cost))
     return max(candidates, key=lambda stage: (stage[0], -stage[2] if stage[0] else stage[2]), default=None)
@@ -370,11 +374,16 @@ def _balances(frame, regions, *, cutoff=0.70):
 def _detail_balances(ui, frame, cost):
     if not _detail_visible(ui, frame):
         return None
-    regions = (DETAIL_BALANCES if ui.find("event_detail_stamina", frame, region=DETAIL_COST)
-               else story_detail_balance_regions(ui, frame))
-    balances = _balances(frame, regions) if regions else None
-    if balances and balances[0] - balances[1] == cost:
-        return balances
+    if ui.find("event_detail_stamina", frame, region=DETAIL_COST):
+        regions, cutoffs = DETAIL_BALANCES, (.70,)
+    else:
+        regions = story_detail_balance_regions(ui, frame)
+        cutoffs = (.70, .65)
+    if regions:
+        for cutoff in cutoffs:
+            balances = _balances(frame, regions, cutoff=cutoff)
+            if balances and balances[0] - balances[1] == cost:
+                return balances
     return None
 
 
@@ -476,7 +485,13 @@ def _run_stage(ui, stage):
         if not _stamina_stages(ui, frame):
             return None
         stamina = _event_stamina(ui, frame)
-        candidate = _pick_stamina_stage(ui, frame, stamina) if stamina is not None else None
+        if stamina is None:
+            return None
+        try:
+            candidate = _pick_stamina_stage(ui, frame, stamina)
+        except _StageCostUnreadable:
+            # The stage list can remain visible while the detail dialog is opening.
+            return None
         if candidate and candidate[0] == cleared and candidate[3] == cost:
             if abs(candidate[1] - x) <= 4 and abs(candidate[2] - y) <= 4:
                 return candidate[1], candidate[2], 1, 1
