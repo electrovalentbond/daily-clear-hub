@@ -165,6 +165,11 @@ def _run_cli(
         if code:
             _log_stderr(errors, log)
 
+    bulk_prefix = "[剧情活动] 复刻批量扫荡："
+    bulk_messages = [line for line in stdout[:json_start].splitlines() if line.startswith(bulk_prefix)]
+    for line in bulk_messages[-8:]:
+        log(f"pcr-script 输出：{line[:400]}")
+
     tasks = report.get("tasks")
     valid_tasks = isinstance(tasks, list) and bool(tasks) and all(
         isinstance(task, dict)

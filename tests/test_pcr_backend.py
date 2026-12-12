@@ -53,7 +53,7 @@ class TestPCRBackend(unittest.TestCase):
 
     def runner(
         self, status="complete", task_status="complete", *, verified=True, code=0, omit_json=False, reasons=None,
-        error_output="",
+        error_output="", extra_output="",
     ):
         def run_command(command, cwd, timeout, *, stdout, stderr):
             self.assertEqual([
@@ -66,6 +66,7 @@ class TestPCRBackend(unittest.TestCase):
                 "tasks": [{"task": "schedule", "index": 1, "status": task_status, "reasons": reasons}],
             }
             stdout.write("进入游戏首页\r\n".encode("utf-8"))
+            stdout.write(extra_output.encode("utf-8"))
             if not omit_json:
                 stdout.write(json.dumps(report, indent=2).encode("utf-8"))
             stderr.write(error_output.encode("utf-8"))
@@ -126,6 +127,13 @@ class TestPCRBackend(unittest.TestCase):
     def test_stderr_cannot_replace_stdout_report(self):
         messages = []
         run_pcr(self.game, self.runner(error_output='\n{"status":"error"}\n'), log=messages.append)
+        self.assertIn("  schedule  complete", messages)
+
+    def test_batch_sweep_diagnostic_is_logged_with_a_valid_task_report(self):
+        messages = []
+        diagnostic = "[剧情活动] 复刻批量扫荡：列表只核实到 3/5 个困难关卡的剩余次数，改为逐关扫荡"
+        run_pcr(self.game, self.runner(extra_output=f"{diagnostic}\r\n"), log=messages.append)
+        self.assertIn(f"pcr-script 输出：{diagnostic}", messages)
         self.assertIn("  schedule  complete", messages)
 
     def test_individual_rejects_multiple_tasks_before_launch(self):

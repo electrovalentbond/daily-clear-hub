@@ -66,7 +66,8 @@ class PCRRevivalSweepTest(unittest.TestCase):
     def detail(self, remaining, *, stage="1-3", tickets="120", stamina="90", after="70", count=1):
         return Frame((f"活动关卡{stage}", 196, 46), ("剩余挑战次数", 851, 388),
                      (f"{remaining}/3", 902, 414), (tickets, 860, 283),
-                     (stamina, 683, 414), (after, 740, 414), (f"使用{count}张", 750, 333))
+                     (stamina, 683, 414), (after, 740, 414), (f"使用{count}张", 750, 333),
+                     ("取消", 668, 455))
 
     def test_revival_entry_does_not_use_once_per_event_state(self):
         event = SimpleNamespace(startTimestamp=10, endTimestamp=90, name="复刻", extras={"event_id": 1})
@@ -125,6 +126,29 @@ class PCRRevivalSweepTest(unittest.TestCase):
                         self.ui.click.assert_not_called()
                     self.assertEqual(cost.call_args_list, [call(self.ui, confirmation, "消耗券"),
                                                            call(self.ui, confirmation, "消耗体力")])
+
+    def test_sweep_result_covers_updated_counter_until_the_receipt_is_closed(self):
+        confirm = Frame(("扫荡券确认", 478, 141), ("要消耗扫荡券和体力通关关卡吗", 480, 227),
+                        ("确认", 591, 370))
+        obscured = [("缪斯镇1-1", 113, 52), ("剩余挑战次数", 807, 415), ("0/3", 905, 414)]
+        receipt = Frame(*obscured, ("扫荡完成！", 479, 204), ("合计获得报酬", 329, 267), ("确认", 478, 478))
+        self.ui.capture.side_effect = [confirm, Frame(*obscured), receipt, self.detail(0, stage="1-1")]
+        self.flow.settle("1-1", 0, 3, 24)
+        self.assertEqual(self.ui.click.call_args_list, [call(confirm.items[-1]), call(receipt.items[-1])])
+
+    def test_leaving_stage_also_closes_a_late_sweep_receipt(self):
+        receipt = Frame(("扫荡结果", 479, 42), ("确认", 478, 478))
+        detail = self.detail(0, stage="1-1")
+
+        def wait(ready, _, *, timeout, handle):
+            self.assertFalse(ready(receipt))
+            handle(receipt)
+            self.assertTrue(ready(detail))
+            return detail
+
+        self.ui.wait.side_effect = wait
+        self.flow.leave_stage("1-1")
+        self.assertEqual(self.ui.click.call_args_list, [call(receipt.items[-1]), call(detail.items[-1])])
 
     def test_replenish_prompt_never_confirms(self):
         self.ui.capture.return_value = Frame(("恢复挑战次数", 470, 144), ("取消", 370, 371),
@@ -210,6 +234,31 @@ class PCRRevivalSweepTest(unittest.TestCase):
             *(call((851, y + 16), delay=.2) for y in range(140, 341, 50)),
             call(self.flow.bulk_list.return_value.items[2]), call(preview.items[1]),
         ])
+
+    def test_bulk_entry_can_be_read_in_a_focused_crop(self):
+        full_frame = Frame()
+        self.ui.read_region.side_effect = None
+        self.ui.read_region.return_value = Frame(("扫荡", 919, 151))
+        self.assertTrue(self.flow.click_bulk_entry(full_frame))
+        self.ui.read_region.assert_called_once_with(full_frame, self.sweep.BULK_ENTRANCE, classify=False)
+        self.ui.click.assert_called_once_with((919, 140))
+
+    def test_bulk_entry_retries_only_while_the_hard_map_is_still_verified(self):
+        map_frame = Frame(("扫荡", 919, 151))
+        selector = self.bulk_screen()
+        self.flow.open_hard = Mock(return_value=map_frame)
+        self.flow.bulk_list = Mock(side_effect=[EventUIError("列表超时"), selector])
+        self.flow.on_hard_tab = Mock(return_value=True)
+        self.ui.capture.return_value = map_frame
+        with patch.object(self.sweep, "event_layout", return_value="map"):
+            self.assertIs(self.flow.open_bulk_from_hard(), selector)
+        self.assertEqual(self.ui.click.call_args_list, [call((919, 140)), call((919, 130))])
+
+        self.ui.click.reset_mock()
+        self.flow.bulk_list.side_effect = EventUIError("列表超时")
+        with self.assertRaisesRegex(EventUIError, "列表超时"):
+            self.flow.open_bulk_from_hard()
+        self.ui.click.assert_called_once_with((919, 140))
 
     def test_bulk_never_confirms_if_an_extra_normal_stage_is_in_preview(self):
         self.bulk_setup(self.bulk_screen(preview=True, extra=(("活动关卡N-1", 160, 345),)))

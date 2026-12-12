@@ -69,6 +69,8 @@ git pull --ff-only
 
 已有托管可在 AUTO-MAS 运行「开始更新」，勾选「公主连结」，同步后重跑「活动日常」或独立扫荡任务。首次添加任务时，可按[安装说明](#加入-auto-mas-队列)导入。
 
+如果困难关卡扫荡后出现「扫荡结果」，任务会关闭结算弹窗，再核对详情上的剩余次数。若实际执行的是逐关扫荡，可在同一次 AUTO-MAS 的 `run.worker.log` 搜索「复刻批量扫荡」，查看回退原因。上游运行目录的 `tasks\001-campaign_clean\revival` 可能还会保存 `revival_bulk_selector.png` 或 `revival_bulk_fallback.png`。
+
 没有开放复刻时，两项都自动跳过，队列继续。遇到无法核对的界面时，查看 `run.worker.log` 的任务原因，以及 pcr-script 对应运行目录下的 `current.png` 或任务截图。
 
 ### 查看一次托管失败的原因

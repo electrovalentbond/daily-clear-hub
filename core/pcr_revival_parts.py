@@ -9,6 +9,8 @@ from pcrscript.game_ui import event_layout
 from pcrscript.game_ui.screen import EventUIError, normalized
 from pcrscript.run_session import clock as time
 
+from core.pcr_revival_results import sweep_result, sweep_result_button
+
 
 PART_SWITCH_REGIONS = ((11, 38, 100, 128), (612, 56, 710, 131))
 GUIDE_SWITCH = (53, 75)
@@ -97,6 +99,8 @@ def install_revival_navigation():
 
     def navigation_exit(screen):
         nonlocal switching
+        if sweep_result(screen):
+            return sweep_result_button(screen)
         if target := guided_switch(screen):
             switching = 40
             return target

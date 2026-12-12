@@ -15,6 +15,8 @@ from pcrscript.tasks.task_home import ToHomePage
 from pcrscript.tasks.task_revival_event import RevivalEventOnce
 from pcrscript.templates import ImageTemplate
 
+from core.pcr_revival_results import RESULT_BUTTONS, sweep_result, sweep_result_button
+
 
 MAP_LABELS = (0, 135, 960, 465)
 MAP_STAGE = r"1-[1-5]"
@@ -22,6 +24,7 @@ MAP_STAGE = r"1-[1-5]"
 PREVIOUS_STAGE = (25, 275)
 NEXT_STAGE = (940, 275)
 DETAIL_TITLE = (40, 23, 560, 81)
+DETAIL_CANCEL = (550, 420, 755, 525)
 ATTEMPTS = (850, 388, 945, 445)
 TICKETS = (830, 263, 925, 304)
 STAMINA_BEFORE = (635, 387, 699, 444)
@@ -205,21 +208,28 @@ class MapHardSweep:
 
     def bulk_list(self):
         return self.ui.wait(lambda frame: frame.find(BULK_LIST, BULK_TITLE, exact=True)
-                            and frame.find("一键扫荡", BULK_ACTION, exact=True), "复刻困难扫荡列表", timeout=8)
+                            and not frame.find("未勾选任何关卡|正在进行数据连接"), "复刻困难扫荡列表", timeout=8)
 
-    def click_bulk_entry(self, screen):
+    def click_bulk_entry(self, screen, *, offset=11):
         button = screen.find("扫荡", BULK_ENTRANCE, exact=True)
+        if button is None:
+            button = self.ui.read_region(screen, BULK_ENTRANCE, classify=False).find("扫荡", BULK_ENTRANCE, exact=True)
         if button is None:
             return False
         x, y = button.center
-        self.ui.click((x, y - 11))
+        self.ui.click((x, y - offset))
         return True
 
+    def bulk_fallback(self, reason, *, screen=None):
+        if screen is not None:
+            self.ui.save("revival_bulk_fallback", screen)
+        self.runner.log(f"复刻批量扫荡：{reason}，改为逐关扫荡")
+
     def leave_bulk(self, reason=None):
+        if reason:
+            self.bulk_fallback(reason, screen=self.ui.last)
         self.ui.expect_click("取消", BULK_CANCEL, exact=True)
         self.open_hard()
-        if reason:
-            self.runner.log(f"{reason}，改为逐关扫荡")
 
     def bulk_counts(self, screen, wanted=HARD_MAP_STAGES, *, select=False):
         # The selector can remember its old scroll position. Scan in both
@@ -232,9 +242,13 @@ class MapHardSweep:
                     if stage not in wanted or stage in counts:
                         continue
                     y = row.center[1]
-                    remaining = screen.find(r"[0-3]/3", (435, y, 495, min(y + 48, 390)), exact=True)
+                    region = (408, y, 505, min(y + 48, 390))
+                    pattern = r"(?:剩余挑战次数)?([0-3])/3"
+                    remaining = screen.find(pattern, region, exact=True)
+                    if remaining is None:
+                        remaining = self.ui.read_region(screen, region, classify=False).find(pattern, region, exact=True)
                     if remaining is not None:
-                        counts[stage] = int(normalized(remaining.text)[0])
+                        counts[stage] = int(re.fullmatch(pattern, normalized(remaining.text))[1])
                         if select:
                             self.ui.click((851, y + 16), delay=.2)
                 if wanted == counts.keys():
@@ -244,22 +258,30 @@ class MapHardSweep:
                 screen = self.bulk_list()
         return counts
 
-    def try_bulk(self):
-        if not self.click_bulk_entry(self.open_hard()):
-            return None
-        try:
-            screen = self.bulk_list()
-        except EventUIError:
-            screen = self.ui.capture()
-            if screen.find(BULK_LIST, BULK_TITLE, exact=True):
-                return self.leave_bulk("未核实复刻批量扫荡控件")
-            if event_layout(screen) == "map" and self.on_hard_tab(screen):
-                return None
-            raise
+    def open_bulk_from_hard(self):
+        screen = self.open_hard()
+        for offset in (11, 21):
+            if not self.click_bulk_entry(screen, offset=offset):
+                return self.bulk_fallback("未识别到地图右上角扫荡入口", screen=screen)
+            try:
+                return self.bulk_list()
+            except EventUIError:
+                screen = self.ui.capture()
+                if screen.find(BULK_LIST, BULK_TITLE, exact=True):
+                    return self.leave_bulk("无法确认复刻批量列表已稳定")
+                if event_layout(screen) != "map" or not self.on_hard_tab(screen):
+                    self.runner.log("复刻批量扫荡：点击入口后未能核实当前画面")
+                    raise
+        return self.bulk_fallback("两次点击入口后仍停在困难地图", screen=screen)
 
+    def try_bulk(self):
+        screen = self.open_bulk_from_hard()
+        if screen is None:
+            return None
+        self.ui.save("revival_bulk_selector", screen)
         remaining = self.bulk_counts(screen)
         if remaining.keys() != HARD_MAP_STAGES:
-            return self.leave_bulk("复刻批量扫荡未读全五关剩余次数")
+            return self.leave_bulk(f"列表只核实到 {len(remaining)}/5 个困难关卡的剩余次数")
         plan = {stage: count for stage, count in remaining.items() if count}
         if not plan:
             self.leave_bulk()
@@ -310,7 +332,7 @@ class MapHardSweep:
         self.ui.save("revival_bulk_confirm", screen)
         self.ui.click(confirm)
         self.settle_bulk(plan)
-        self.runner.log(f"复刻困难一键扫荡 {sum(plan.values())} 次")
+        self.runner.log(f"复刻批量扫荡：已核实困难关卡扫荡 {sum(plan.values())} 次")
         return {stage: plan.get(stage, 0) for stage in remaining}
 
     def settle_bulk(self, plan):
@@ -321,11 +343,9 @@ class MapHardSweep:
             if screen.find(UNSAFE_PROMPT, (180, 80, 800, 460)):
                 self.ui.expect_click("取消|关闭", (200, 300, 800, 525), exact=True)
                 raise EventUIError("复刻批量扫荡遇到资源恢复提示")
-            if screen.find("扫荡结果|获得道具|扫荡完成|扫荡券使用结果", BULK_TITLE):
+            if sweep_result(screen) or screen.find("获得道具", BULK_TITLE, exact=True):
                 saw_receipt = True
-                button = screen.find("全部跳过|跳过|确认|确定|关闭|OK", (200, 300, 950, 535), exact=True)
-                if button:
-                    self.ui.click(button)
+                self.dismiss_sweep_result(screen)
             elif screen.find("限定商店|限时商店", (200, 115, 800, 320)):
                 self.ui.expect_click("取消|关闭", (200, 300, 800, 525), exact=True)
             else:
@@ -471,6 +491,25 @@ class MapHardSweep:
         self.runner.log(f"跳过复刻困难 {name}：{reason}")
         return 0
 
+    def dismiss_sweep_result(self, screen):
+        button = sweep_result_button(screen)
+        if button is None:
+            button = sweep_result_button(self.ui.read_region(screen, RESULT_BUTTONS, classify=False))
+        if button is not None:
+            self.ui.click(button)
+
+    def leave_stage(self, name):
+        def ready(screen):
+            return (not sweep_result(screen) and stage_title(screen, name)
+                    and screen.find("取消", DETAIL_CANCEL, exact=True))
+
+        def handle(screen):
+            if sweep_result(screen):
+                self.dismiss_sweep_result(screen)
+
+        screen = self.ui.wait(ready, f"返回复刻困难 {name} 详情后关闭", timeout=12, handle=handle)
+        self.ui.click(screen.find("取消", DETAIL_CANCEL, exact=True))
+
     def settle(self, name, expected_remaining, tickets, stamina):
         submitted = False
         saw_receipt = False
@@ -503,13 +542,9 @@ class MapHardSweep:
                         self.ui.save(f"revival_hard_{name}_confirm", screen)
                         self.ui.click(button)
                         submitted = True
-            elif submitted and screen.find(
-                "扫荡结果|扫荡券使用结果|扫荡完成", (240, 0, 720, 90), exact=True
-            ):
+            elif submitted and sweep_result(screen):
                 saw_receipt = True
-                button = screen.find("跳过完毕|全部跳过|跳过|确认|确定|关闭|OK", (200, 410, 850, 535), exact=True)
-                if button:
-                    self.ui.click(button)
+                self.dismiss_sweep_result(screen)
             elif submitted and screen.find("限定商店|限时商店", (200, 115, 800, 320)):
                 self.ui.expect_click("取消|关闭", (200, 300, 800, 525), exact=True)
             elif submitted and not screen.find("正在.*连接|加载中|下载中"):
@@ -517,7 +552,8 @@ class MapHardSweep:
                     screen = self.stage(name)
                     if screen is None:
                         raise EventUIError(f"无法返回复刻困难 {name} 核对扫荡结果")
-                if self.remaining(screen, name) == expected_remaining:
+                if (screen.find("取消", DETAIL_CANCEL, exact=True)
+                        and self.remaining(screen, name) == expected_remaining):
                     self.ui.save(f"revival_hard_{name}_settled", screen)
                     return
             time.sleep(.55)
@@ -537,7 +573,7 @@ class MapHardSweep:
                 counts[name] = 0
                 continue
             counts[name] = self.sweep_stage(screen, name)
-            self.ui.expect_click("取消", (550, 420, 755, 525), exact=True)
+            self.leave_stage(name)
         return any(counts.values())
 
 
