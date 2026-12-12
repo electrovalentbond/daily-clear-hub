@@ -373,6 +373,62 @@ class MaintenanceTest(unittest.TestCase):
                              {"selected": [target.id], "proxy": "http://127.0.0.1:7890"}, Mock()))
         public.assert_not_called()
 
+    def test_endfield_maintenance_selects_hub_source_and_preserves_other_channels(self):
+        official = {"name": "MaaEnd", "github": "https://github.com/MaaEnd/MaaEnd", "version": "v3.5.0"}
+        direct = {"name": maintenance.MAAEND_HUB_PROJECT, "version": "v3.5.0"}
+        for project, directory, options, expected in (
+            (official, TOOLS / "MaaEnd-v3.2.0", {}, "hub"),
+            (official, TOOLS / "MaaEnd-v3.5.0-hub-a123456789", {}, "hub"),
+            (official, TOOLS / "MaaEnd-v3.2.0", {"Update": {"Channel": "beta"}}, "mfw"),
+            (official, TOOLS / "MaaEnd-v3.2.0", {"Update": {"Source": "MirrorChyan"}}, "mfw"),
+            (official, Path("/external/MaaEnd-v3.2.0"), {}, "mfw"),
+            (direct, TOOLS / "MaaEnd-v3.5.0-Direct", {"Embedded": {"FollowSource": True}}, "hub"),
+        ):
+            with (
+                self.subTest(directory=directory, options=options, project=project["name"]),
+                patch.object(maintenance, "preview_mfw_project", return_value=project),
+                patch.object(maintenance, "source_status", return_value={"sourcePath": str(directory)}),
+            ):
+                target = maintenance.mfw_target(36163, "end", options, "终末地", TOOLS)
+                self.assertEqual(target.mode, expected)
+                self.assertEqual(target.id, "endfield:end")
+
+    def test_endfield_apply_installs_and_syncs_direct_launch_with_download_proxy_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tools = Path(directory)
+            source = tools / "MaaEnd-v3.5.0-Direct"
+            source.mkdir()
+            project = {"name": maintenance.MAAEND_HUB_PROJECT, "version": "v3.5.0"}
+            (source / "interface.json").write_text(json.dumps(project), encoding="utf-8")
+            target = maintenance.Target("endfield", "end", "终末地", "hub", "v3.5.0", tools / "MaaEnd-v3.2.0")
+            proxy = "http://127.0.0.1:7890"
+
+            def install(command, **kwargs):
+                self.assertIn(str(HUB / "scripts" / "setup-windows.ps1"), command)
+                self.assertEqual(command[command.index("-Games") + 1], "endfield")
+                self.assertEqual(kwargs["env"]["HTTPS_PROXY"], proxy)
+                result = Path(command[command.index("-ResultFile") + 1])
+                result.write_text(json.dumps({"endfield": {"source": str(source)}}), encoding="utf-8")
+                return Mock(returncode=0)
+
+            with (
+                patch.object(maintenance, "discover", return_value=[target]),
+                patch.object(maintenance, "ensure_profiles_idle"),
+                patch.object(maintenance, "pull_hub") as pull,
+                patch.object(maintenance, "set_update_proxy") as persist_proxy,
+                patch.object(maintenance, "mfw_update") as native,
+                patch.object(maintenance.subprocess, "run", side_effect=install),
+                patch.object(maintenance, "sync_source") as sync,
+                patch.object(maintenance, "preview_mfw_project", return_value=project),
+                patch.object(maintenance, "curl", return_value=b'{"tag_name":"v3.5.0"}'),
+            ):
+                self.assertTrue(maintenance.operate("apply", 36163, tools, HUB,
+                                {"selected": [target.id], "proxy": proxy}, Mock()))
+            pull.assert_called_once()
+            persist_proxy.assert_not_called()
+            native.assert_not_called()
+            sync.assert_called_once_with(36163, "end", source)
+
     def test_hub_update_keeps_ids_when_retargeting_managed_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

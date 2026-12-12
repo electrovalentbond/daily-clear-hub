@@ -68,6 +68,14 @@ class AutoMasDiscoveryTest(unittest.TestCase):
             result = discover_automas(36163, ("dotabyss",))
         self.assertEqual((AutoMasProfile(profiles[0][0], profiles[0][2]),), result["dotabyss"])
 
+    def test_maaend_direct_project_keeps_the_endfield_game_id(self):
+        profile = _profile(1, "MaaFWConfig", "终末地")
+        with patch("core.automas_backend._request", side_effect=_upstream(
+            (profile,), {profile[0]: "DailyClearHubMaaEnd"},
+        )):
+            result = discover_automas(36163, ("endfield",))
+        self.assertEqual((AutoMasProfile(profile[0], profile[2]),), result["endfield"])
+
     def test_uu_variants_resolve_to_the_same_game_ids_as_the_standard_profiles(self):
         profiles = tuple(_profile(i, "MaaFWConfig", game) for i, game in enumerate(
             ("gakumas", "dotabyss"), start=1,

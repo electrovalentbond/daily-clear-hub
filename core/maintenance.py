@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from core.automas_backend import (
-    _ApiUnavailable, _MAA_PROJECTS, _check_health, _check_success, _request, _uuid, is_nkas_profile,
+    MAAEND_HUB_PROJECT, _ApiUnavailable, _MAA_PROJECTS, _check_health, _check_success, _request, _uuid, is_nkas_profile,
 )
 from core.maabbb_elysian import ACTION as MAA_BBB_PATCH_FILE, check_update as check_maabbb_patch
 from core.maintenance_bettergi import apply_update as update_bettergi, read_version as bettergi_version
@@ -37,7 +37,7 @@ REPOSITORIES = {
     "genshin": "babalae/better-genshin-impact",
     "zzz": "OneDragon-Anything/ZenlessZoneZero-OneDragon",
 }
-LOCAL_PROJECTS = {"pcr", "bhxy2", "nikke", "gakumas", "dotabyss"}
+LOCAL_PROJECTS = {"pcr", "bhxy2", "nikke", "gakumas", "dotabyss", "endfield"}
 DOTABYSS_INITIAL_REVISION = "8ec90d7b900b9feaaac35cd78498e928e2e2a067"
 REVISION_PROJECTS = {"pcr", "zzz", "dotabyss"}
 _MFW_GITHUB_RATE_LIMIT = re.compile(r"github release.*\bhttp (?:403\b.*\brate limit\b|429\b)", re.IGNORECASE)
@@ -104,6 +104,8 @@ def hub_source(game: str, path: Path | None, root: Path) -> bool:
         return first.startswith("maabh2-v")
     if game == "gakumas":
         return first.startswith("maagakumasu-v")
+    if game == "endfield":
+        return first.startswith("maaend-v")
     adapter = {"pcr": "pcr-automas", "nikke": "nikke-automas", "dotabyss": "dotabyss-automas"}.get(game)
     return adapter is not None and first in {adapter, f"{adapter}-uu"}
 
@@ -167,7 +169,14 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
         source = source.parent
     follow_configured = bool((profile.get("Embedded") or {}).get("FollowSource"))
     follow = follow_configured or bool((status or {}).get("sourceForm"))
-    mode = "hub" if game in LOCAL_PROJECTS and hub_source(game, source, tools_root) else "mfw"
+    update = profile.get("Update") or {}
+    channel = str(update.get("Channel") or "stable").strip().casefold()
+    update_source = str(update.get("Source") or "GitHub").strip().casefold()
+    github_stable = update_source == "github" and channel == "stable"
+    local = game in LOCAL_PROJECTS and hub_source(game, source, tools_root)
+    if game == "endfield" and key != f"name:{MAAEND_HUB_PROJECT}":
+        local = local and github_stable and not follow
+    mode = "hub" if local else "mfw"
     if status is None or (mode == "mfw" and follow):
         mode = "source"
     if mode == "mfw" and not (project.get("github") or project.get("mirrorchyanRid")):
@@ -187,12 +196,9 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
             legacy_root = "pcr-script" if game == "pcr" else "MaaDotAbyss-v0.2.0"
             if legacy_root in backing.parts:
                 current = PCR_LEGACY_REVISION if game == "pcr" else DOTABYSS_INITIAL_REVISION
-    update = profile.get("Update") or {}
-    channel = str(update.get("Channel") or "stable").strip().casefold()
-    update_source = str(update.get("Source") or "GitHub").strip().casefold()
     return Target(game, uid, label, mode, current, source, follow, str(name).startswith("DailyClearHubUu"),
                   import_channel=channel if mode == "maabbb" and not follow_configured else "",
-                  github_stable=update_source == "github" and channel == "stable")
+                  github_stable=github_stable)
 
 
 def discover(port: int, tools_root: Path) -> list[Target]:
@@ -314,6 +320,15 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
             raise ValueError(f"Hub 安装步骤失败（PowerShell {process.returncode}），可用同一仓库的安装命令检查具体原因")
         install = read_json(result).get(game, {})
         base_source = absolute_path(install.get("source"))
+        installed_version = hub_source_version(game, base_source) if under(base_source, tools_root) else ""
+        if game == "endfield":
+            candidate = version_tuple(installed_version)
+            if candidate is None or read_json(base_source / "interface.json").get("name") != MAAEND_HUB_PROJECT:
+                raise ValueError("安装完成，但未找到可同步的终末地启动直连版")
+            for target in targets:
+                current_version = version_tuple(target.current)
+                if current_version is None or current_version > candidate:
+                    raise ValueError(f"{target.label} · 当前版本 {target.current or '未知'} 无法切换到 Hub 适配版 {installed_version}")
         if game == "nikke":
             log("已刷新 NKAS 本机适配器和托管配置")
         else:
@@ -324,8 +339,15 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
                 current = target.source
                 same = current is not None and current.resolve() == source.resolve()
                 sync_source(port, target.script_id, None if same and target.follow else source)
-                log(f"{target.label} · 已同步 Hub 安装的版本和资源")
-        return hub_source_version(game, base_source) if under(base_source, tools_root) else ""
+                if game == "endfield":
+                    project = preview_mfw_project(port, target.script_id) or {}
+                    if (project.get("name") != MAAEND_HUB_PROJECT
+                            or version_tuple(str(project.get("version") or "")) != candidate):
+                        raise ValueError(f"{target.label} · 终末地启动直连版同步后核对失败，预期 {installed_version}")
+                    log(f"{target.label} · 已同步启动直连版 {installed_version}")
+                else:
+                    log(f"{target.label} · 已同步 Hub 安装的版本和资源")
+        return installed_version
 
 
 def version_tuple(value: str) -> tuple[int, ...] | None:
