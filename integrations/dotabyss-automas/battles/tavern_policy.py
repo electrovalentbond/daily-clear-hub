@@ -54,6 +54,7 @@ def choose_card(turn: int, cards: Sequence[CardOffer | None], cells, *, scores=N
     """Return the index of the best verified offer in display order."""
     if not (1 <= turn <= 5 and len(cells) == len(STAFF)):
         return None
+    priority = FULL_BUFF_CARD_PRIORITY if turn >= 3 and all_buffed(cells) else CARD_PRIORITY
     weights = _weights(scores)
     options = []
     for index, card in enumerate(cards):
@@ -69,23 +70,10 @@ def choose_card(turn: int, cards: Sequence[CardOffer | None], cells, *, scores=N
         else:
             projected = _grant(cells, card.category, targets)
             score = sum(weights[target] for target in targets)
-        complete = turn >= 3 and all_buffed(projected)
-        priority = CARD_PRIORITY[card.percent] if turn <= 3 else 0
-        if complete:
-            priority = FULL_BUFF_CARD_PRIORITY[card.percent]
         opening = FIRST_TURN_BUFF_PRIORITY[card.category] if turn == 1 else 0
-        rank = (complete, priority, *_coverage(projected), opening, card.percent * score, -index)
+        rank = (priority[card.percent], *_coverage(projected), opening, card.percent * score, -index)
         options.append((rank, index))
     return max(options)[1] if options else None
-
-
-def possible_full_buff_cards(turn, cards, cells):
-    # A +80% card can fill one missing buff, but its recipient only appears in the preview.
-    missing = [buff for cell in cells for buff in BUFFS - cell]
-    if turn < 3 or len(missing) != 1:
-        return ()
-    return tuple(index for index, card in enumerate(cards)
-                 if card and card.percent == 80 and card.category == missing[0] and card.targets is None)
 
 
 def _best_spread(cells, available):
@@ -125,10 +113,10 @@ def choose_skill(turn: int, card_percent: int, cells, available: Collection[int]
         choices = [index for index in ROUND_TWO_STAFF if index in available]
         spread = _best_spread(cells, choices)
         return spread if spread is not None else next(iter(choices), None)
-    if turn == 3 and not all_buffed(cells):
-        spread = _best_spread(cells, available)
-        if spread is not None:
-            return spread
     if 3 <= turn <= 5:
+        if not all_buffed(cells):
+            spread = _best_spread(cells, available)
+            if spread is not None:
+                return spread
         return _score_skill(cells, available, scores)
     return None

@@ -40,11 +40,14 @@ class TestDotAbyssTavernPolicy(unittest.TestCase):
         self.assertEqual(self.policy.choose_skill(2, 5, cells, {1, 3, 4, 5, 7}), 3)
         self.assertEqual(self.policy.choose_skill(2, 5, cells, {1, 4, 7}), 4)
 
-    def test_third_round_spreads_missing_food_and_complete_late_rounds_use_scores(self):
-        unfinished = (frozenset({"drink", "service"}),) * 9
-        self.assertEqual(self.policy.choose_skill(3, 5, unfinished, {1, 6, 7, 8}), 7)
-
+    def test_later_rounds_use_post_card_buffs_to_choose_spread_or_score_skills(self):
+        unfinished = (self.policy.BUFFS,) * 8 + (self.policy.BUFFS - {"drink"},)
         complete = (self.policy.BUFFS,) * 9
+        for turn in range(3, 6):
+            with self.subTest(turn=turn):
+                self.assertEqual(self.policy.choose_skill(turn, 5, unfinished, {3, 6, 7, 8}), 3)
+                self.assertEqual(self.policy.choose_skill(turn, 5, complete, {3, 6, 7, 8}), 8)
+
         self.assertEqual(self.policy.choose_skill(3, 5, complete, {0, 6, 7, 8}), 8)
         self.assertEqual(self.policy.choose_skill(4, 5, complete, {0, 6, 7}), 6)
         self.assertEqual(self.policy.choose_skill(5, 5, complete, {0, 1, 7}), 7)
@@ -60,15 +63,16 @@ class TestDotAbyssTavernPolicy(unittest.TestCase):
                 self.assertEqual(self.policy.choose_card(turn, offers[:2], complete), 1)
                 self.assertEqual(self.policy.choose_card(turn, offers[:1], complete), 0)
 
-    def test_only_cards_that_finish_the_buffs_get_the_new_priority(self):
+    def test_missing_buffs_keep_five_ten_eighty_priority_for_the_current_card(self):
         partial = (self.policy.BUFFS,) * 8 + (self.policy.BUFFS - {"drink"},)
-        offers = [self.offer(80, "drink", {0}), self.offer(10, "drink", {6, 7, 8}), self.offer(5, "food")]
-        self.assertEqual(self.policy.choose_card(3, offers, partial), 1)
-        offers[0] = self.offer(80, "drink", {8})
-        self.assertEqual(self.policy.choose_card(3, offers, partial), 0)
+        offers = [self.offer(80, "drink", {8}), self.offer(10, "drink", {6, 7, 8}), self.offer(5, "food")]
+        for turn in range(3, 6):
+            with self.subTest(turn=turn):
+                self.assertEqual(self.policy.choose_card(turn, offers, partial), 2)
+                self.assertEqual(self.policy.choose_card(turn, offers[:2], partial), 1)
+                self.assertEqual(self.policy.choose_card(turn, offers[:1], partial), 0)
 
     def test_late_staff_use_measurable_score_coverage(self):
-
         partial = (self.policy.BUFFS,) + (frozenset({"drink", "service"}),) * 8
         self.assertEqual(self.policy.choose_skill(4, 5, partial, {6, 8}), 6)
         self.assertEqual(self.policy.choose_skill(4, 5, partial, {6, 8}, scores=(90, 1, 1, 1, 1, 1, 1, 1, 1)), 8)

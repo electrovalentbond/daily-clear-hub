@@ -2,9 +2,7 @@
 
 from .common import BattleError
 from .tavern_board import decide_button, next_button, read_board, read_phase, read_turn, skill_button
-from .tavern_policy import (
-    MAX_RESTARTS, all_buffed, choose_card, choose_skill, possible_full_buff_cards, should_restart,
-)
+from .tavern_policy import MAX_RESTARTS, all_buffed, choose_card, choose_skill, should_restart
 from .tavern_scenes import (
     finish_tavern, finished_today, free_confirmation_visible, open_tavern, replay_visible, settlement_visible,
     skip_replay, start_tavern, tavern_visible,
@@ -49,18 +47,18 @@ def _open_board(ui, *, restarted):
     return board
 
 
-def _preview_card(ui, board, pick):
+def _pick_card(ui, board):
     turn = board.turn
+    pick = choose_card(turn, board.cards, board.cells, scores=board.scores)
+    if pick is None:
+        raise BattleError(f"无法核对酒馆第{turn}轮的可选卡牌", status="wrong_scene")
     expected = board.cards[pick]
 
     def select(frame):
-        current = read_board(ui, frame)
-        if (current and current.turn == turn and current.phase in ("cards", "preview")
-                and current.selected != pick):
-            live = current.cards[pick]
-            if live and (live.percent, live.category) == (expected.percent, expected.category):
-                if expected.floor is None or live.floor == expected.floor:
-                    return live.box
+        current = _board_at(ui, frame, turn, "cards")
+        if current and (live := current.cards[pick]):
+            if (live.percent, live.category, live.floor) == (expected.percent, expected.category, expected.floor):
+                return live.box
         return None
 
     def preview(frame):
@@ -70,18 +68,6 @@ def _preview_card(ui, board, pick):
         return False
 
     return _require_board(ui, ui.navigate(select, preview, description=f"酒馆第{turn}轮卡牌预览"))
-
-
-def _pick_card(ui, board):
-    turn = board.turn
-    pick = choose_card(turn, board.cards, board.cells, scores=board.scores)
-    if pick is None:
-        raise BattleError(f"无法核对酒馆第{turn}轮的可选卡牌", status="wrong_scene")
-    for candidate in possible_full_buff_cards(turn, board.cards, board.cells):
-        preview = _preview_card(ui, board, candidate)
-        if all_buffed(preview.cells):
-            return preview
-    return _preview_card(ui, board, pick)
 
 
 def _confirm_card(ui, board):

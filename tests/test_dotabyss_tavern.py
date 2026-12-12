@@ -326,15 +326,23 @@ class TestTavernFlow(unittest.TestCase):
         actions.finish.assert_called_once_with(ui)
         self.assertIn(call("酒馆已重开3次，第4轮仍有角色缺少增益，本次继续完成营业"), ui.report.call_args_list)
 
-    def test_eighty_percent_preview_must_complete_buffs_before_overriding_five_percent(self):
-        cards = self.offers(("food", 5), ("food", 80), ("drink", 80))
+    def test_incomplete_round_three_plays_five_percent_then_uses_the_live_buffs_for_skill(self):
         partial = (FULL,) * 8 + (MISSING_FOOD,)
-        choices = self.Board(3, "cards", cards, partial)
+        complete = (FULL,) * 9
+        available = frozenset({7, 8})
 
-        for eighty_completes in (False, True):
-            with self.subTest(eighty_completes=eighty_completes):
+        for category, after, staff in (("food", complete, 8), ("drink", partial, 7)):
+            with self.subTest(category=category):
+                cards = self.offers(("food", 80), ("drink", 10), (category, 5))
+                choices = self.Board(3, "cards", cards, partial)
+                preview = self.Board(3, "preview", cards, after, 2)
+                skills = self.Board(3, "skills", cards, after, 2, available=available)
+                selected = self.Board(3, "skills", cards, after, 2, available=available, selected_skill=staff)
+                next_round = self.Board(4, "cards", cards, complete)
+                frames = iter((preview, skills, selected, next_round))
                 frame, clock = choices, 0
                 taps = []
+                expected_taps = [(304, 624), (1184, 644), (224 + staff * 50, 104), (1184, 644)]
 
                 def advance(seconds):
                     nonlocal clock
@@ -342,22 +350,26 @@ class TestTavernFlow(unittest.TestCase):
 
                 def click(x, y):
                     nonlocal frame
+                    self.assertEqual((x, y), expected_taps[len(taps)])
                     taps.append((x, y))
-                    pick = {104: 0, 204: 1}[x]
-                    cells = (FULL,) * 9 if pick == 0 or eighty_completes else partial
-                    frame = self.Board(3, "preview", cards, cells, pick)
+                    frame = next(frames)
 
                 ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=click))
                 ui.close_overlays = lambda _frame: False
                 with (
                     patch.multiple(self.common, monotonic=lambda: clock, sleep=advance),
-                    patch.object(self.tavern, "read_board", side_effect=lambda ui, frame: frame),
+                    patch.multiple(self.tavern, read_board=lambda ui, frame: frame,
+                                   read_turn=lambda ui, frame: frame.turn, read_phase=lambda ui, frame: frame.phase,
+                                   skill_button=lambda ui, frame, index: (220 + index * 50, 100, 8, 8),
+                                   next_button=Mock(return_value=(1180, 640, 8, 8)),
+                                   decide_button=Mock(return_value=(1180, 640, 8, 8))),
                 ):
-                    selected = self.tavern._pick_card(ui, choices)
+                    self.assertIs(self.tavern._pick_card(ui, choices), preview)
+                    self.assertEqual(taps, [(304, 624)])
+                    self.assertEqual(self.tavern._confirm_card(ui, preview), (skills, 5))
+                    self.assertIs(self.tavern._pick_skill(ui, skills, 5), next_round)
 
-                self.assertEqual(selected.cells, (FULL,) * 9)
-                self.assertEqual(selected.selected, 1 if eighty_completes else 0)
-                self.assertEqual(taps, [(204, 624)] if eighty_completes else [(204, 624), (104, 624)])
+                self.assertEqual(taps, expected_taps)
 
 
 if __name__ == "__main__":
