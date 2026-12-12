@@ -200,7 +200,7 @@ $Releases = @{
         Sha256 = 'd9094ba56cda42a3532d93dba01cec5a1a74866048e06be88e327ea141ffb8e4'
     }
     endfield = @{
-        Folder = 'MaaEnd-v3.5.0-Direct'
+        Folder = 'MaaEnd-v3.5.0'
         Entry = 'interface.json'
         Url = 'https://github.com/MaaEnd/MaaEnd/releases/download/v3.5.0/MaaEnd-win-x86_64-v3.5.0.zip'
         Sha256 = 'fc98f85eae2bce207073ab15744d3ae33654496132f5d14905a1e57482deb1ea'
@@ -472,9 +472,6 @@ try {
                 $Entry = Install-ArchiveRelease $Releases[$Game]
                 if ($Game -eq 'bhxy2') {
                     Invoke-CheckedNative $HubPython @((Join-Path $PSScriptRoot 'patch_maabh2.py'), $Entry)
-                }
-                if ($Game -eq 'endfield') {
-                    Invoke-CheckedNative $HubPython @('-X', 'utf8', (Join-Path $PSScriptRoot 'patch_maaend.py'), $Entry)
                 }
                 if ($Game -eq 'gakumas') {
                     Add-DmmLaunch $Game $Entry

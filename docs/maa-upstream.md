@@ -42,7 +42,7 @@ Invoke-RestMethod -Uri "$Mas/api/core/health" |
 
 ## 2. 安装并设置上游项目
 
-使用批量脚本输出的项目目录，也可按下面各游戏的步骤单独安装。目录需包含 `interface.json` 及同包的资源和 Agent。 [Maa_bbb v1.13.22](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.22) · [MaaEnd v3.5.0](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0)
+使用批量脚本输出的项目目录，或在上面定义了 `$Tools` 和 `Expand-VerifiedRelease` 的 PowerShell 窗口单独下载。目录需包含 `interface.json` 及同包的资源和 Agent。只运行其中一款游戏时，执行对应一段。 [Maa_bbb v1.13.22](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.22) · [MaaEnd v3.5.0](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0)
 
 ### 崩坏 3
 
@@ -63,21 +63,24 @@ Get-ChildItem -LiteralPath $Bh3Root -Filter 'interface.json' -File -Recurse |
 ### 明日方舟：终末地
 
 ```powershell
-& .\scripts\setup-windows.ps1 -Games endfield
+$EndfieldRoot = Join-Path $Tools 'MaaEnd-v3.5.0'
+if (-not (Test-Path -LiteralPath $EndfieldRoot)) {
+    Expand-VerifiedRelease `
+        'https://github.com/MaaEnd/MaaEnd/releases/download/v3.5.0/MaaEnd-win-x86_64-v3.5.0.zip' `
+        'fc98f85eae2bce207073ab15744d3ae33654496132f5d14905a1e57482deb1ea' `
+        $EndfieldRoot
+}
+Get-ChildItem -LiteralPath $EndfieldRoot -Filter 'interface.json' -File -Recurse |
+    Select-Object -ExpandProperty DirectoryName
 ```
 
-首次从 Hub 安装时，在 AUTO-MAS 新建 **MFW 脚本**，项目目录选 `endfield:` 后面显示的目录。PC 官服选择 `Win32-Front`（「电脑端-前台」）和「官服」资源。已有 Hub 安装的托管按下方维护步骤更新即可。[MaaEnd 控制器与前置任务声明](https://github.com/MaaEnd/MaaEnd/blob/v3.5.0/assets/interface.json)
+在 AUTO-MAS 新建 **MFW 脚本**，项目目录填写 MaaEnd 的目录，给托管命名如 `Hub 终末地`。PC 官服选择 `Win32-Front`（「电脑端-前台」）和「官服」资源。现有 MFW 托管可以直接修改。[MaaEnd 控制器与前置任务声明](https://github.com/MaaEnd/MaaEnd/blob/v3.5.0/assets/interface.json)
+
+如果已经同步过「终末地（启动直连）」版，在 Hub 仓库执行 `git pull --ff-only`，然后在 AUTO-MAS 的「开始更新」只勾选终末地并执行。看到「已恢复原版 MaaEnd v3.5.0」后，原托管将继续使用 MaaEnd 自带的「启动游戏（PC）」和原版 MFW 更新渠道。[AUTO-MAS 网络代理配置](windows.md#让-auto-mas-和游戏直连)
 
 1. 在「控制配置 → PC 游戏启动方式」选「由脚本自身控制游戏」。部分 PC 客户端校验启动来源，直接运行 `Endfield.exe` 会出现「请通过官方启动器打开游戏」。[MaaEnd Issue #6501](https://github.com/MaaEnd/MaaEnd/issues/6501#issuecomment-6205465063) · [启动失败记录](https://github.com/MaaEnd/MaaEnd/issues/6567)
 2. 打开启用账号的「任务队列」，点「添加任务」并选「🚀启动游戏（PC）」。国服官服选择「国服 (官方启动器)」，「启动器路径」先用「自动判断」。找不到启动器时，切换到「手动填写」并选官方启动器的 `Launcher.exe`。这个前置任务会打开启动器并点击「开始游戏」，然后 AUTO-MAS 再连接游戏窗口。[MaaEnd 启动前置任务](https://github.com/MaaEnd/MaaEnd/pull/6487) · [AUTO-MAS 前置任务执行顺序](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/tools/embedded/runner_task.py#L873-L889)
 3. 保留日常奖励等任务，关闭之前残留的弹窗和游戏窗口，单独试跑一次托管。Win32 前台控制期间保持桌面解锁并让出键鼠。
-
-#### 启动直连与下载代理
-
-1. 在 Hub 仓库运行 `git pull --ff-only`。在 AUTO-MAS 的「开始更新 → 本机维护 → 通用配置」勾选终末地，保留「下载代理」地址，保存后在「调度中心」执行「开始更新」。通过 Hub 安装的 MaaEnd 稳定版 MFW 会同步到原托管。以后也用「开始更新」安装 Hub 已适配的新版本。[AUTO-MAS 维护任务](windows.md#在-auto-mas-检查和更新组件)
-2. 在账号的「启动游戏（PC）」中确认「启动器直连」设为「是」（默认）。首次测试前彻底退出游戏和托盘里的官方启动器，再运行托管。日志里的「终末地启动网络 · 直连」表示本次启动流程已清除传给官方启动器的 HTTP、HTTPS 和 SOCKS 代理环境变量。选「否」可沿用启动环境里的代理。[MFW 前置任务环境](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/tools/embedded/runner_task.py#L2639-L2654) · [MaaEnd 启动器实现](https://github.com/MaaEnd/MaaEnd/blob/v3.5.0/agent/go-service/pretask/launchgamepc/launchgamepc.go#L275-L285)
-
-Windows 系统代理和代理客户端的 TUN 规则仍由各自的设置决定。若代理客户端仍记录启动器或游戏进程经过代理，在该客户端为对应的可执行文件设置直连。[Windows 系统代理说明](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/use-a-proxy-server-in-windows)
 
 使用专项「MaaEnd脚本」的托管时，在「游戏配置」选择「游戏启动方式 → 启动器启动」，「游戏路径」选择游戏本体 `Endfield.exe`，供 AUTO-MAS 识别启动器。也可以在「终末地官方启动器」处选择「手动指定」，选官方 `Launcher.exe`。[AUTO-MAS MaaEnd 专项启动方式](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/frontend/src/views/EditView/Script/components/MaaEndLauncherSection.vue) · [经官方启动器启动的实现](https://github.com/AUTO-MAS-Project/AUTO-MAS/pull/1394)
 

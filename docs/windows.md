@@ -130,16 +130,31 @@ git pull --ff-only
 - **原版 MFW 托管、三月七和 SRA** 使用 AUTO-MAS 已配置的更新源和通道。原版终末地按「MFW 脚本」导入时也走这条路径。[MFW 项目更新](https://doc.auto-mas.top/docs/script-guide/maafw.html#项目更新) · [星铁程序更新接口](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/HSR/api.py#L128-L145)
 - **崩坏 3 Maa_bbb** 的普通导入和「跟随来源目录」托管都可以在维护任务中选择。「更新情况」比较 GitHub 正式版的标签和乐土补丁文件。「开始更新」下载并校验官方 Windows x64 发布包，重新核对包内源码，然后把版本导入原托管。新版源目录保存在工具根目录下，账号、任务队列和已绑定的前置脚本继续使用。维护任务配置的代理也用于 GitHub 下载。
 - **BetterGI** 下载和校验 GitHub 正式版安装器，在原目录内升级。任务会在结束后读取 `BetterGI.exe` 的实际版本。[BetterGI 原生安装方式](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/BetterGI/tools/program_update.py#L243-L277)
-- **公主连结、崩坏学园 2、NIKKE、学园偶像大师、Dot Abyss 和终末地的 Hub 版本** 先快进拉取当前 Hub 仓库的 `main`，再安装 Hub 已适配的版本。MFW 项目会同步到原托管，保留账号和队列。所选项目仍有上游更新待适配时，「开始更新」在日志末尾列出「本轮需 Hub 兼容的上游更新」，并显示本轮安装的版本或提交和上游版本。上游查询失败时会注明该项目的版本尚未核对，已完成的安装仍记为成功。[终末地启动直连设置](maa-upstream.md#启动直连与下载代理) · [来源目录同步](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/api_service/embedded.py#L394-L518)
+- **公主连结、崩坏学园 2、NIKKE、学园偶像大师和 Dot Abyss 的 Hub 版本** 先快进拉取当前 Hub 仓库的 `main`，再安装 Hub 已适配的版本。MFW 项目会同步到原托管，保留账号和队列。所选项目仍有上游更新待适配时，「开始更新」在日志末尾列出「本轮需 Hub 兼容的上游更新」，并显示本轮安装的版本或提交和上游版本。上游查询失败时会注明该项目的版本尚未核对，已完成的安装仍记为成功。[来源目录同步](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/api_service/embedded.py#L394-L518)
 - **绝区零一条龙、MaaEnd 专项托管、其他自行维护来源目录的项目** 在此任务中显示检查结果。绝区零通过一条龙安装器更新代码，MaaEnd 专项可开启「MaaEnd 程序更新 → 接管更新」，自行维护的来源目录更新后可在对应托管点「立即同步」。[一条龙启动器更新流程](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/v2.6.1/src/one_dragon/launcher/runtime_launcher.py#L118-L133) · [MaaEnd 专项更新](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaEnd/manager.py#L292-L352)
 
-GitHub REST API 限流时，维护任务会用 GitHub 官方发布页核对各项目的正式版，按提交维护的项目则用 Git 查询。Maa_bbb 和 BetterGI 仍会核对官方包的 SHA-256。自行导入原版终末地的 GitHub 稳定版 MFW 托管遇到限流时，会尝试下载官方 Windows x64 完整包，校验后导入原托管。备用查询也失败时，日志会记录具体原因。看到 `curl 22` 时，请一起查看同一行的 HTTP 状态码。[GitHub 限流说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [MaaEnd 官方发布页](https://github.com/MaaEnd/MaaEnd/releases)
+GitHub REST API 限流时，维护任务会用 GitHub 官方发布页核对各项目的正式版，按提交维护的项目则用 Git 查询。Maa_bbb 和 BetterGI 仍会核对官方包的 SHA-256。终末地使用通用 MFW 托管、GitHub 稳定版和 Windows x64 时，遇到 AUTO-MAS 的 GitHub 查询限流会自动尝试下载官方完整包，校验后导入原托管，保留账号和队列。备用查询也失败时，日志会记录具体原因。看到 `curl 22` 时，请一起查看同一行的 HTTP 状态码。[GitHub 限流说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [MaaEnd 官方发布页](https://github.com/MaaEnd/MaaEnd/releases)
 
 ### 查看 Maa_bbb 补丁冲突日志
 
 如果发行版修改了 `agent/custom/action/ElysianRun.py`，或该文件缺失、补丁锚点不匹配，维护任务会在导入前报错。日志会列出托管、版本、文件路径和可读取的差异。先看 AUTO-MAS「历史记录」里这次「更新情况」或「开始更新」的日志。完整文件也保存在工具根目录的 `maintenance-automas\logs\check` 和 `maintenance-automas\logs\apply`。
 
 要让 Maa_bbb 的每次升级都先经过检查，请把该托管的「项目自动更新」设为「关闭」，以后用「开始更新」执行。AUTO-MAS 自带的项目更新走它自己的流程。[原生自动更新时序](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/embedded_manager.py#L1775-L1786)
+
+### 让 AUTO-MAS 和游戏直连
+
+1. 清空「设置 → 关于 → 更新来源 → 网络代理地址」，点击输入框以外的位置保存。从托盘彻底退出 AUTO-MAS，并退出要验证的游戏及其启动器。v5.8.0 在启动 Runtime 时写入代理变量，已经运行的进程会继续使用原来的环境。[AUTO-MAS 代理注入](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/frontend/electron/services/runtime/runtimeEnv.ts#L153-L195)
+2. 在 Windows PowerShell 删除当前会话的代理变量，再从同一个窗口打开 AUTO-MAS。把示例路径换成实际的 `AUTO-MAS.exe`。在安装目录的 `debug\frontend.log` 查看本次启动是否仍出现「已向 Runtime 透传出站代理」。[Runtime 环境继承](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/frontend/electron/services/runtime/client.ts#L416-L423) · [PowerShell 环境变量范围](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables?view=powershell-5.1)
+
+   ```powershell
+   Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY, Env:ALL_PROXY -ErrorAction SilentlyContinue
+   $Mas = Join-Path $env:USERPROFILE 'Games\DailyAutomation\AUTO-MAS-v5.8.0\AUTO-MAS.exe'
+   Start-Process -FilePath $Mas -WorkingDirectory (Split-Path -Parent $Mas)
+   ```
+
+3. 游戏流量仍经过代理客户端时，检查 Windows「网络和 Internet → 代理」中的手动代理和设置脚本，再核对代理客户端的 TUN 或进程分流规则。用连接列表核对具体游戏和启动器进程，需要给其他软件保留代理时，可在代理客户端为这些进程选直连。[Windows 代理设置](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/use-a-proxy-server-in-windows)
+
+Hub 管理的项目可继续使用「开始更新」里的下载代理。使用覆盖代理更新星铁时，Hub 会把该地址保存到 AUTO-MAS 全局设置。希望全局保持空白时，将星铁从这次走代理的维护任务中取消勾选。原版 MFW 的覆盖地址会写入各托管的「项目更新 → 网络代理地址」，可在对应托管清空。[维护代理写入](../core/maintenance.py)
 
 ## 可选的 Hub 命令行调度
 

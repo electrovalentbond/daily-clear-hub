@@ -18,10 +18,10 @@ _SPECIALIZED_GAMES = {
     "BetterGIConfig": "genshin",
     "ZzzOdConfig": "zzz",
 }
-MAAEND_HUB_PROJECT = "DailyClearHubMaaEnd"
+MAAEND_LEGACY_DIRECT_PROJECT = "DailyClearHubMaaEnd"
 _MAA_PROJECTS = {
     "honkai3": ("https://github.com/miaojiuqing/maa_bbb",),
-    "endfield": ("https://github.com/maaend/maaend", f"name:{MAAEND_HUB_PROJECT}"),
+    "endfield": ("https://github.com/maaend/maaend", f"name:{MAAEND_LEGACY_DIRECT_PROJECT}"),
     "bhxy2": ("https://github.com/freeze-12/maabh2",),
     "gakumas": ("https://github.com/superwatergod/maagakumasu", "name:DailyClearHubUuGakumas"),
     "dotabyss": ("name:DailyClearDotAbyss", "name:DailyClearHubUuDotAbyss"),
