@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateNotNullOrEmpty()]
-    [ValidateSet('honkai3', 'starrail', 'zzz', 'genshin', 'pcr', 'bhxy2', 'endfield', 'nikke', 'gakumas', 'dotabyss')]
+    [ValidateSet('honkai3', 'starrail', 'zzz', 'genshin', 'pcr', 'bhxy2', 'endfield', 'nikke', 'gakumas', 'gakumas-154', 'dotabyss')]
     [string[]]$Games = @('honkai3', 'starrail', 'zzz', 'genshin', 'pcr', 'bhxy2', 'endfield'),
     [ValidateNotNullOrEmpty()]
     [string]$ToolsRoot = (Join-Path $env:USERPROFILE 'Games\DailyAutomation'),
@@ -18,11 +18,12 @@ $HubRoot = Split-Path -Parent $PSScriptRoot
 $ToolsRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ToolsRoot)
 $Downloads = Join-Path $ToolsRoot 'Downloads'
 $UuGames = @('nikke', 'gakumas', 'dotabyss')
+$UuCompatibleGames = $UuGames + 'gakumas-154'
 $InstallResults = @{}
 if ($WithUu -and -not $PSBoundParameters.ContainsKey('Games')) { $Games = $UuGames }
 $Games = @($Games | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
-if ($WithUu -and -not ($Games | Where-Object { $_ -in $UuGames })) {
-    throw '-WithUu supports nikke, gakumas and dotabyss.'
+if ($WithUu -and -not ($Games | Where-Object { $_ -in $UuCompatibleGames })) {
+    throw '-WithUu supports nikke, gakumas, gakumas-154 and dotabyss.'
 }
 
 function Invoke-CheckedNative([string]$Command, [string[]]$Arguments) {
@@ -217,6 +218,12 @@ $Releases = @{
         Url = 'https://github.com/SuperWaterGod/MaaGakumasu/releases/download/v1.6.0/MaaGakumasu-win-x86_64-v1.6.0.zip'
         Sha256 = '2cc12bc8392e19326f93d7fb03133ae8bf67f0e3d136ca8e09f43dfd2a2e14c1'
     }
+    'gakumas-154' = @{
+        Folder = 'MaaGakumasu-compare-v1.5.4'
+        Entry = 'interface.json'
+        Url = 'https://github.com/SuperWaterGod/MaaGakumasu/releases/download/v1.5.4/MaaGakumasu-win-x86_64-v1.5.4.zip'
+        Sha256 = '0a622954a9bfb6becefa573c794193b03b70368c858ca17582dae3f3d598d29b'
+    }
     dotabyss = @{
         Folder = if ($DotAbyssRevision -eq $LegacyDotAbyssRevision) { 'MaaDotAbyss-v0.2.0' } else { "MaaDotAbyss-$($DotAbyssRevision.Substring(0, 7))" }
         Entry = 'run_gui.py'
@@ -365,7 +372,7 @@ function Register-Nkas([string]$MasExe) {
     }
 }
 
-function Install-UuProject([string]$Game, [string]$Interface, [string]$Folder) {
+function Install-UuProject([string]$Game, [string]$Interface, [string]$Folder, [string]$ResultGame = $Game) {
     $Source = Split-Path -Parent $Interface
     $Target = Join-Path $ToolsRoot "$Folder-UU"
     $TargetInterface = Join-Path $Target 'interface.json'
@@ -394,8 +401,8 @@ function Install-UuProject([string]$Game, [string]$Interface, [string]$Folder) {
     )
     if ($Game -eq 'gakumas') { Add-GakumasShutdown $TargetInterface }
     [IO.File]::WriteAllText($Marker, $Fingerprint)
-    Write-Host ("${Game} UU AUTO-MAS project: " + $Target)
-    $InstallResults[$Game]['uu'] = $Target
+    Write-Host ("${ResultGame} UU AUTO-MAS project: " + $Target)
+    $InstallResults[$ResultGame]['uu'] = $Target
 }
 
 function Add-DmmLaunch([string]$Game, [string]$Interface) {
@@ -407,6 +414,27 @@ function Add-DmmLaunch([string]$Game, [string]$Interface) {
 
 function Add-GakumasShutdown([string]$Interface) {
     Invoke-CheckedNative $HubPython @('-X', 'utf8', (Join-Path $PSScriptRoot 'patch_maagakumas.py'), $Interface)
+}
+
+function Prepare-Gakumas([string]$Game) {
+    $Release = $Releases[$Game]
+    $Interface = Install-ArchiveRelease $Release
+    Add-DmmLaunch 'gakumas' $Interface
+    Add-GakumasShutdown $Interface
+    $CompareScript = Join-Path $PSScriptRoot 'gakumas_compare.py'
+    if ($Game -eq 'gakumas-154') {
+        Invoke-CheckedNative $HubPython @('-X', 'utf8', $CompareScript, $Interface)
+    }
+    $Project = Split-Path -Parent $Interface
+    $InstallResults[$Game] = @{ source = $Project }
+    Write-Host "${Game}: $Project"
+    if ($WithUu) {
+        Install-UuProject 'gakumas' $Interface $Release.Folder $Game
+        if ($Game -eq 'gakumas-154') {
+            $UuInterface = Join-Path ($InstallResults[$Game]['uu']) 'interface.json'
+            Invoke-CheckedNative $HubPython @('-X', 'utf8', $CompareScript, $UuInterface, '--with-uu')
+        }
+    }
 }
 
 function Prepare-DotAbyss {
@@ -468,18 +496,15 @@ try {
             'pcr' { Prepare-Pcr }
             'nikke' { Prepare-Nkas }
             'dotabyss' { Prepare-DotAbyss }
+            'gakumas' { Prepare-Gakumas $Game }
+            'gakumas-154' { Prepare-Gakumas $Game }
             default {
                 $Entry = Install-ArchiveRelease $Releases[$Game]
                 if ($Game -eq 'bhxy2') {
                     Invoke-CheckedNative $HubPython @((Join-Path $PSScriptRoot 'patch_maabh2.py'), $Entry)
                 }
-                if ($Game -eq 'gakumas') {
-                    Add-DmmLaunch $Game $Entry
-                    Add-GakumasShutdown $Entry
-                }
                 $InstallResults[$Game] = @{ source = (Split-Path -Parent $Entry) }
                 Write-Host ("${Game}: " + (Split-Path -Parent $Entry))
-                if ($WithUu -and $Game -in $UuGames) { Install-UuProject $Game $Entry $Releases[$Game].Folder }
             }
         }
     }

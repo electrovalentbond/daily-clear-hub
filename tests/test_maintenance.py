@@ -276,6 +276,55 @@ class MaintenanceTest(unittest.TestCase):
             call("本轮开始更新结束，0 项无法完成"),
         ])
 
+    def test_gakumas_comparison_installs_from_hub_without_updating_the_regular_profile(self):
+        regular = maintenance.Target("gakumas", "regular", "学偶", "hub", "v1.6.0")
+        standard, uu = maintenance.comparison_targets()
+        proxy = "http://127.0.0.1:7890"
+        with (
+            patch.object(maintenance, "discover", return_value=[regular]),
+            patch.object(maintenance, "ensure_profiles_idle") as idle,
+            patch.object(maintenance, "pull_hub") as pull,
+            patch.object(maintenance, "apply_hub") as apply,
+            patch.object(maintenance, "apply_comparisons") as comparisons,
+            patch.object(maintenance, "curl") as fetch,
+        ):
+            self.assertTrue(maintenance.operate(
+                "apply", 36163, TOOLS, HUB, {"selected": [standard.id, uu.id], "proxy": proxy}, Mock(),
+            ))
+        idle.assert_called_once_with(36163, {"regular"})
+        pull.assert_called_once()
+        comparisons.assert_called_once()
+        self.assertEqual(comparisons.call_args.args[3], [standard, uu])
+        self.assertEqual(comparisons.call_args.args[4]["HTTPS_PROXY"], proxy)
+        apply.assert_not_called()
+        fetch.assert_not_called()
+
+    def test_gakumas_comparison_passes_pinned_game_and_uu_variant_to_installer(self):
+        _, target = maintenance.comparison_targets()
+        source = TOOLS / "MaaGakumasu-compare-v1.5.4-UU"
+        with (
+            patch.object(maintenance, "read_profiles", return_value=[]) as profiles,
+            patch.object(maintenance, "register_comparison", return_value="test-profile") as register,
+            patch.object(maintenance, "install_hub_game", return_value={"uu": str(source)}) as install,
+            patch.object(maintenance, "preview_mfw_project", return_value={
+                "name": target.script_id, "version": "v1.5.4",
+            }) as preview,
+        ):
+            log = Mock()
+            maintenance.apply_comparisons(HUB, TOOLS, 36163, [target], {}, log)
+        install.assert_called_once_with(HUB, TOOLS, 36163, "gakumas-154", True, {}, log)
+        profiles.assert_called_once_with(36163)
+        register.assert_called_once_with(36163, source, True, [])
+        preview.assert_called_once_with(36163, "test-profile")
+
+    def test_gakumas_comparison_project_is_outside_normal_update_discovery(self):
+        standard, uu = maintenance.comparison_targets()
+        for target in (standard, uu):
+            with patch.object(maintenance, "preview_mfw_project", return_value={
+                "name": target.script_id, "version": "v1.5.4",
+            }):
+                self.assertIsNone(maintenance.mfw_target(36163, "test-profile", {}, target.label, TOOLS))
+
     def test_hub_summary_advises_when_upstream_version_is_unavailable(self):
         target = maintenance.Target("bhxy2", "bh2", "崩坏 2", "hub", "0.3.6")
         log = Mock()

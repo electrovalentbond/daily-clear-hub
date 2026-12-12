@@ -54,6 +54,18 @@ NIKKE 国际服使用开源 [NIKKEAutoScript（NKAS）](https://github.com/megum
 
 使用自动培育时，`v1.6.0` 内置初始数据库。想下载卡牌等图标并更新数据库，可在队列里把「更新数据库和素材」放在培育任务前再启用。培育默认使用「精简模式」。需要切换出牌策略或生成回放时，在培育任务的设置中关闭「精简模式」。[上游培育更新](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.6.0)
 
+### 用 v1.5.4 对照测试 DMM 点击
+
+1. 在 Windows 的 `daily-clear-hub` 仓库根目录拉取 Hub 的维护脚本。
+
+   ```powershell
+   git pull --ff-only
+   ```
+
+2. 重新打开「托管管理 → 开始更新 → 本机维护 → 通用配置」。只勾选 **「学园偶像大师 v1.5.4（对照）」**。平时通过 UU 启动时选 **「学园偶像大师 v1.5.4（UU 对照）」**。先在网页点「保存配置」，再回 AUTO-MAS 保存，然后运行一次「开始更新」。这会安装固定的 `v1.5.4` 并在「托管管理」新增独立的 MFW 托管。[MaaGakumasu v1.5.4 正式发布包](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.5.4)
+3. 在对照托管里添加账号。两边选 `PC` 和相同的 `DMM` 资源，使用同一个已登录的 DMM 游戏窗口，以及相同的窗口尺寸和权限。保留各版本默认的鼠标和截图方式。单测点击时，可以提前打开游戏，让两边接管窗口。需要对照 UU 启动时，在含 UU 的对照托管填写同一游戏条目和启动选项。
+4. 两边只勾选「社团活动」，关闭该任务的「启用捐赠物品」和「启用请求物品」。从游戏主页依次执行两边的托管，观察右下角菜单是否真的打开。第一轮结束后先回到主页，再执行另一轮。历史记录和 `run.worker.log` 可核对脚本版本、控制器和失败节点。两个版本都识别到菜单而只有 `v1.5.4` 能点开时，差异更可能来自 MaaGakumasu 的输入方式或自动化流程。若两个版本都点不开，游戏更新和共同的运行环境都仍有可能。[社团菜单流程](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.5.4/assets/resource/base/pipeline/Society.json#L2-L49) · [v1.5.4 PC 控制器](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.5.4/assets/interface.json#L23-L36) · [v1.6.0 PC 控制器](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.6.0/assets/interface.json#L23-L36)
+
 ### DMM 版在「关闭游戏」失败
 
 如果日常已经完成，最后一项报「停在 Shutdown」，先停止当前托管，再通过「开始更新」更新学偶。控制器仍选「PC」，资源选「DMM」或「DMM插件汉化版」，把「关闭游戏」留在普通任务队列最后。Hub 会给 DMM 资源添加关闭补丁，由 MaaFramework 结束当前绑定窗口对应的游戏进程。[上游 Shutdown 定义](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.6.0/assets/resource/base/pipeline/Shutdown.json#L2-L12) · [MaaFramework 的 Win32 关闭实现](https://github.com/MaaXYZ/MaaFramework/blob/v5.16.1/source/MaaWin32ControlUnit/Manager/Win32ControlUnitMgr.cpp#L337-L368)

@@ -18,6 +18,7 @@ from core.automas_backend import (
 )
 from core.maabbb_elysian import ACTION as MAA_BBB_PATCH_FILE, check_update as check_maabbb_patch
 from core.maintenance_bettergi import apply_update as update_bettergi, read_version as bettergi_version
+from core.maintenance_gakumas import register_comparison
 from core.maintenance_github_release import public_latest_release, public_latest_tag
 from core.maintenance_maabbb import official_release as maabbb_release, prepare_release as prepare_maabbb_release
 from core.maintenance_maaend import (
@@ -26,6 +27,7 @@ from core.maintenance_maaend import (
 from core.maintenance_mas import UpdateReport, hsr_update, mfw_update, source_status, sync_source
 from core.maintenance_network import UpdateHttpError, curl
 from core.pcr_setup import PCR_LEGACY_REVISION
+from scripts.gakumas_compare import PROJECTS as GAKUMAS_COMPARISONS, VERSION as GAKUMAS_COMPARISON_VERSION
 
 
 HUB_REPO = "electrovalentbond/daily-clear-hub"
@@ -55,6 +57,7 @@ MODE_TEXT = {
     "hsr": "AUTO-MAS 星铁程序更新",
     "bettergi": "BetterGI 正式版安装程序",
     "hub": "更新 Hub 并应用已适配的版本",
+    "compare": "安装并导入固定版本的独立对照托管",
     "source": "由托管来源目录维护",
     "zzz": "更新入口在一条龙启动器",
     "maaend": "更新入口在 MaaEnd 专项托管",
@@ -82,10 +85,15 @@ class Target:
 
     @property
     def selectable(self) -> bool:
-        return self.mode in {"mfw", "maabbb", "hsr", "bettergi", "hub"}
+        return self.mode in {"mfw", "maabbb", "hsr", "bettergi", "hub", "compare"}
 
     def view(self) -> dict:
         return {"id": self.id, "label": self.label, "mode": MODE_TEXT[self.mode], "selectable": self.selectable}
+
+
+def comparison_targets() -> list[Target]:
+    return [Target("gakumas-154", name, label, "compare", with_uu=with_uu)
+            for with_uu, (name, label) in GAKUMAS_COMPARISONS.items()]
 
 
 def absolute_path(value: object) -> Path | None:
@@ -304,50 +312,68 @@ def ensure_profiles_idle(port: int, script_ids: set[str]) -> None:
         raise ValueError("目标托管正在运行，等它结束后重试更新")
 
 
-def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log) -> str:
-    game = targets[0].game
-    ensure_profiles_idle(port, {item.script_id for item in targets})
+def install_hub_game(root: Path, tools_root: Path, port: int, game: str, with_uu: bool, env: dict, log) -> dict:
     with TemporaryDirectory(prefix="dch-maintenance-") as temporary:
         result = Path(temporary) / "result.json"
         command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                    "-File", str(root / "scripts" / "setup-windows.ps1"), "-Games", game,
                    "-ToolsRoot", str(tools_root), "-AutoMasPort", str(port), "-ResultFile", str(result)]
-        if any(item.with_uu for item in targets):
+        if with_uu:
             command += ["-WithUu"]
         log(f"正在安装 Hub 已适配的版本和资源（{game}）")
         process = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
         if process.returncode:
             raise ValueError(f"Hub 安装步骤失败（PowerShell {process.returncode}），可用同一仓库的安装命令检查具体原因")
-        install = read_json(result).get(game, {})
-        base_source = absolute_path(install.get("source"))
-        installed_version = hub_source_version(game, base_source) if under(base_source, tools_root) else ""
-        if game == "endfield":
-            candidate = version_tuple(installed_version)
-            if candidate is None or not is_stock_maaend(read_json(base_source / "interface.json")):
-                raise ValueError("安装完成，但未找到可同步的原版 MaaEnd")
-            for target in targets:
-                current_version = version_tuple(target.current)
-                if current_version is None or current_version > candidate:
-                    raise ValueError(f"{target.label} · 当前版本 {target.current or '未知'} 无法切换到原版 {installed_version}")
-        if game == "nikke":
-            log("已刷新 NKAS 本机适配器和托管配置")
-        else:
-            for target in targets:
-                source = absolute_path(install.get("uu")) if target.with_uu else base_source
-                if not under(source, tools_root) or not (source / "interface.json").is_file():
-                    raise ValueError("安装完成，但未找到本轮安装的 MFW 来源目录")
-                current = target.source
-                same = current is not None and current.resolve() == source.resolve()
-                sync_source(port, target.script_id, None if same and target.follow else source)
-                if game == "endfield":
-                    project = preview_mfw_project(port, target.script_id) or {}
-                    if (not is_stock_maaend(project)
-                            or version_tuple(str(project.get("version") or "")) != candidate):
-                        raise ValueError(f"{target.label} · 恢复原版 MaaEnd 后核对失败，预期 {installed_version}")
-                    log(f"{target.label} · 已恢复原版 MaaEnd {installed_version}")
-                else:
-                    log(f"{target.label} · 已同步 Hub 安装的版本和资源")
-        return installed_version
+        return read_json(result).get(game, {})
+
+
+def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log) -> str:
+    game = targets[0].game
+    ensure_profiles_idle(port, {item.script_id for item in targets})
+    install = install_hub_game(root, tools_root, port, game, any(item.with_uu for item in targets), env, log)
+    base_source = absolute_path(install.get("source"))
+    installed_version = hub_source_version(game, base_source) if under(base_source, tools_root) else ""
+    if game == "endfield":
+        candidate = version_tuple(installed_version)
+        if candidate is None or not is_stock_maaend(read_json(base_source / "interface.json")):
+            raise ValueError("安装完成，但未找到可同步的原版 MaaEnd")
+        for target in targets:
+            current_version = version_tuple(target.current)
+            if current_version is None or current_version > candidate:
+                raise ValueError(f"{target.label} · 当前版本 {target.current or '未知'} 无法切换到原版 {installed_version}")
+    if game == "nikke":
+        log("已刷新 NKAS 本机适配器和托管配置")
+    else:
+        for target in targets:
+            source = absolute_path(install.get("uu")) if target.with_uu else base_source
+            if not under(source, tools_root) or not (source / "interface.json").is_file():
+                raise ValueError("安装完成，但未找到本轮安装的 MFW 来源目录")
+            current = target.source
+            same = current is not None and current.resolve() == source.resolve()
+            sync_source(port, target.script_id, None if same and target.follow else source)
+            if game == "endfield":
+                project = preview_mfw_project(port, target.script_id) or {}
+                if (not is_stock_maaend(project)
+                        or version_tuple(str(project.get("version") or "")) != candidate):
+                    raise ValueError(f"{target.label} · 恢复原版 MaaEnd 后核对失败，预期 {installed_version}")
+                log(f"{target.label} · 已恢复原版 MaaEnd {installed_version}")
+            else:
+                log(f"{target.label} · 已同步 Hub 安装的版本和资源")
+    return installed_version
+
+
+def apply_comparisons(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log) -> None:
+    install = install_hub_game(root, tools_root, port, "gakumas-154", any(item.with_uu for item in targets), env, log)
+    profiles = read_profiles(port)
+    for target in targets:
+        source = absolute_path(install.get("uu" if target.with_uu else "source"))
+        if not under(source, tools_root):
+            raise ValueError(f"{target.label} · 安装完成，但未找到独立的对照项目来源")
+        script_id = register_comparison(port, source, target.with_uu, profiles)
+        project = preview_mfw_project(port, script_id) or {}
+        if project.get("name") != target.script_id or project.get("version") != GAKUMAS_COMPARISON_VERSION:
+            raise ValueError(f"{target.label} · 已导入，托管版本核对失败（{script_id}）")
+        log(f"{target.label} · 已导入 AUTO-MAS 托管 {script_id}")
 
 
 def version_tuple(value: str) -> tuple[int, ...] | None:
@@ -466,6 +492,8 @@ def maintain_maaend_public(action, port, tools_root, target, report, release, st
 
 def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: dict, log) -> bool:
     targets = discover(port, tools_root)
+    if action == "apply":
+        targets = [*targets, *comparison_targets()]
     if not targets:
         log("当前没有发现支持检查的 AUTO-MAS 托管")
         return action == "check"
@@ -586,7 +614,7 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                 log(f"{target.label} · 本机 {report.current or '未知'} → 上游 {report.latest or '未知'} · {state}")
                 if (report.reason and not report.latest) or (action == "apply" and report.available and not report.updated):
                     failures += 1
-            elif action == "apply" and target.mode == "hub":
+            elif action == "apply" and target.mode in {"hub", "compare"}:
                 if target.game in processed_hub_games:
                     continue
                 processed_hub_games.add(target.game)
@@ -597,9 +625,12 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                     hub_ready = True
                 if not hub_ready:
                     raise ValueError("Hub 拉取未完成，已跳过安装")
-                profiles = [item for item in targets if item.game == target.game and item.mode == "hub"]
-                installed = apply_hub(hub_root, tools_root, port, profiles, env, log)
-                installed_hub_projects.append((target, installed))
+                profiles = [item for item in targets if item.game == target.game and item.mode == target.mode]
+                if target.mode == "compare":
+                    apply_comparisons(hub_root, tools_root, port, profiles, env, log)
+                else:
+                    installed = apply_hub(hub_root, tools_root, port, profiles, env, log)
+                    installed_hub_projects.append((target, installed))
             elif action == "apply" and target.mode == "bettergi":
                 ensure_profiles_idle(port, {target.script_id})
                 installed = update_bettergi(target.source, remote(target.game), lambda url, path: curl(url, env, destination=path), log)

@@ -21,7 +21,7 @@ sys.path.insert(0, str(HUB_ROOT))
 
 from core.auto_setup import DEFAULT_TOOLS_ROOT
 from core.automas_backend import DEFAULT_PORT, _validate_port
-from core.maintenance import discover, operate
+from core.maintenance import comparison_targets, discover, operate
 from scripts.register_maintenance import CONFIG_FILENAME, DEFAULT_CONFIG, DONE, FAILED, STATE_DIRECTORY
 
 
@@ -113,7 +113,7 @@ def configure(port: int, tools_root: Path, state: Path) -> int:
     except ValueError:
         print("现有维护配置无效。保存表单即可重置配置。", file=sys.stderr, flush=True)
         config = {"selected": [], "proxy": ""}
-    targets = [target.view() for target in discover(port, tools_root)]
+    targets = [target.view() for target in [*discover(port, tools_root), *comparison_targets()]]
     return serve(config, targets, lambda updated: save_settings(path, updated))
 
 
