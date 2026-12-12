@@ -10,6 +10,7 @@ SERVICE = "service"
 BUFFS = frozenset((FOOD, DRINK, SERVICE))
 STAFF = tuple(range(9))
 CARD_PRIORITY = {5: 2, 10: 1, 80: 0}
+FULL_BUFF_CARD_PRIORITY = {80: 2, 5: 1, 10: 0}
 CARD_TARGET_COUNTS = {5: 9, 10: 3, 80: 1}
 MAX_RESTARTS = 3
 
@@ -68,11 +69,23 @@ def choose_card(turn: int, cards: Sequence[CardOffer | None], cells, *, scores=N
         else:
             projected = _grant(cells, card.category, targets)
             score = sum(weights[target] for target in targets)
+        complete = turn >= 3 and all_buffed(projected)
         priority = CARD_PRIORITY[card.percent] if turn <= 3 else 0
+        if complete:
+            priority = FULL_BUFF_CARD_PRIORITY[card.percent]
         opening = FIRST_TURN_BUFF_PRIORITY[card.category] if turn == 1 else 0
-        rank = (priority, *_coverage(projected), opening, card.percent * score, -index)
+        rank = (complete, priority, *_coverage(projected), opening, card.percent * score, -index)
         options.append((rank, index))
     return max(options)[1] if options else None
+
+
+def possible_full_buff_cards(turn, cards, cells):
+    # A +80% card can fill one missing buff, but its recipient only appears in the preview.
+    missing = [buff for cell in cells for buff in BUFFS - cell]
+    if turn < 3 or len(missing) != 1:
+        return ()
+    return tuple(index for index, card in enumerate(cards)
+                 if card and card.percent == 80 and card.category == missing[0] and card.targets is None)
 
 
 def _best_spread(cells, available):

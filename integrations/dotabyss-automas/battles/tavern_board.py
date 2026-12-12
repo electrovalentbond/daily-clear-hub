@@ -31,7 +31,12 @@ class Card:
 
     @property
     def targets(self):
-        return frozenset(range(len(ROOMS))) if self.percent == 5 else None
+        if self.percent == 5:
+            return frozenset(range(len(ROOMS)))
+        if self.percent == 10 and self.floor in (1, 2, 3):
+            start = (len(ROOM_ROWS) - self.floor) * len(ROOM_COLUMNS)
+            return frozenset(range(start, start + len(ROOM_COLUMNS)))
+        return None
 
 
 @dataclass(frozen=True)
@@ -197,12 +202,15 @@ def _read_card(frame, center, skill_phase):
         return None
 
     values = ("5",) if len(glyphs) == 3 else ("10", "80")
-    distance, number = min(
-        (max(_glyph_distance(symbol, digit) for symbol, digit in zip(symbol_masks[1:-1], value)), value)
-        for value in values
-    )
-    if distance > .23:
+    matches = []
+    for value in values:
+        distances = tuple(_glyph_distance(symbol, digit) for symbol, digit in zip(symbol_masks[1:-1], value))
+        # The slanted 1 on a raised preview card shifts farther from the upright atlas glyph.
+        if all(distance <= (.25 if digit == "1" else .23) for distance, digit in zip(distances, value)):
+            matches.append((max(distances), value))
+    if not matches:
         return None
+    _, number = min(matches)
     px, py = left + glyphs[0][0], top + glyphs[0][1]
     category = _card_category(frame, px, py)
     if category is None:
@@ -238,13 +246,15 @@ def _floor_templates():
     return floors
 
 
-def _read_cells(frame):
+def _read_cells(frame, preview_category=None, preview_targets=frozenset()):
     cells = []
-    for x, y in ROOMS:
+    for index, (x, y) in enumerate(ROOMS):
         categories = set()
         for offset, category in zip((142, 202, 262), CATEGORIES):
             chip = _pixels(frame, (x + offset - 12, y + 24, 24, 20))
-            if (chip.min(axis=2) >= 145).mean() >= .18:
+            # An affected room's preview can dim the corresponding buff icon.
+            light = 130 if category == preview_category and index in preview_targets else 145
+            if (chip.min(axis=2) >= light).mean() >= .18:
                 categories.add(category)
             elif np.median(chip.max(axis=2)) >= 32:
                 return None
@@ -260,7 +270,8 @@ def _outlined_rooms(frame):
         )
         gold = (red > 118) & (green > 93) & (green > blue + 63)
         pink = (red > 135) & (red > blue + 35) & (blue > green + 25)
-        if (gold | pink).any(axis=0).mean() >= .90:
+        green_outline = (green > 130) & (green > red + 42) & (green > blue + 20)
+        if (gold | pink | green_outline).any(axis=0).mean() >= .90:
             targets.add(index)
     return frozenset(targets)
 
@@ -358,12 +369,14 @@ def read_board(ui, frame):
     skill_phase = phase == "skills"
     centers = SKILL_CARD_CENTERS if skill_phase else CARD_CENTERS
     cards = tuple(_read_card(frame, center, skill_phase) for center in centers)
-    cells = _read_cells(frame)
-    if any(card is None for card in cards) or cells is None:
+    if any(card is None for card in cards):
+        return None
+    preview_targets = _outlined_rooms(frame) if phase == "preview" else frozenset()
+    preview_category = cards[selected].category if phase == "preview" else None
+    cells = _read_cells(frame, preview_category, preview_targets)
+    if cells is None:
         return None
     available, selected_skill = _skills(frame) if skill_phase else (frozenset(), None)
     return Board(
-        turn, phase, cards, cells, selected,
-        _outlined_rooms(frame) if phase == "preview" else frozenset(),
-        available, selected_skill, _read_scores(frame),
+        turn, phase, cards, cells, selected, preview_targets, available, selected_skill, _read_scores(frame),
     )

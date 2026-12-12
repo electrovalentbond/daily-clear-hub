@@ -326,6 +326,39 @@ class TestTavernFlow(unittest.TestCase):
         actions.finish.assert_called_once_with(ui)
         self.assertIn(call("酒馆已重开3次，第4轮仍有角色缺少增益，本次继续完成营业"), ui.report.call_args_list)
 
+    def test_eighty_percent_preview_must_complete_buffs_before_overriding_five_percent(self):
+        cards = self.offers(("food", 5), ("food", 80), ("drink", 80))
+        partial = (FULL,) * 8 + (MISSING_FOOD,)
+        choices = self.Board(3, "cards", cards, partial)
+
+        for eighty_completes in (False, True):
+            with self.subTest(eighty_completes=eighty_completes):
+                frame, clock = choices, 0
+                taps = []
+
+                def advance(seconds):
+                    nonlocal clock
+                    clock += seconds
+
+                def click(x, y):
+                    nonlocal frame
+                    taps.append((x, y))
+                    pick = {104: 0, 204: 1}[x]
+                    cells = (FULL,) * 9 if pick == 0 or eighty_completes else partial
+                    frame = self.Board(3, "preview", cards, cells, pick)
+
+                ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=click))
+                ui.close_overlays = lambda _frame: False
+                with (
+                    patch.multiple(self.common, monotonic=lambda: clock, sleep=advance),
+                    patch.object(self.tavern, "read_board", side_effect=lambda ui, frame: frame),
+                ):
+                    selected = self.tavern._pick_card(ui, choices)
+
+                self.assertEqual(selected.cells, (FULL,) * 9)
+                self.assertEqual(selected.selected, 1 if eighty_completes else 0)
+                self.assertEqual(taps, [(204, 624)] if eighty_completes else [(204, 624), (104, 624)])
+
 
 if __name__ == "__main__":
     unittest.main()
