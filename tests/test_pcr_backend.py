@@ -53,8 +53,9 @@ class TestPCRBackend(unittest.TestCase):
 
     def runner(
         self, status="complete", task_status="complete", *, verified=True, code=0, omit_json=False, reasons=None,
+        error_output="",
     ):
-        def run_command(command, cwd, timeout, *, stdout):
+        def run_command(command, cwd, timeout, *, stdout, stderr):
             self.assertEqual([
                 str(self.python), "-X", "utf8", "-u", "daily_task.py", "--config", str(self.config),
             ], command)
@@ -67,6 +68,7 @@ class TestPCRBackend(unittest.TestCase):
             stdout.write("进入游戏首页\r\n".encode("utf-8"))
             if not omit_json:
                 stdout.write(json.dumps(report, indent=2).encode("utf-8"))
+            stderr.write(error_output.encode("utf-8"))
             return code
 
         return run_command
@@ -89,11 +91,14 @@ class TestPCRBackend(unittest.TestCase):
                 run_pcr(self.game, self.runner(**kwargs))
 
     def test_timeout_propagates(self):
-        def run_command(command, cwd, timeout, *, stdout):
+        def run_command(command, cwd, timeout, *, stdout, stderr):
+            stderr.write("等待前置数据下载\n".encode("utf-8"))
             raise subprocess.TimeoutExpired(command, timeout)
 
+        messages = []
         with self.assertRaises(subprocess.TimeoutExpired):
-            run_pcr(self.game, run_command)
+            run_pcr(self.game, run_command, log=messages.append)
+        self.assertEqual(messages, ["pcr-script 错误：等待前置数据下载"])
 
     def test_failed_task_shows_upstream_reason(self):
         with redirect_stdout(io.StringIO()) as output, self.assertRaises(ValueError):
@@ -104,6 +109,24 @@ class TestPCRBackend(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output, self.assertRaisesRegex(ValueError, "未返回最终 JSON"):
             run_pcr(self.game, self.runner(omit_json=True))
         self.assertIn("pcr-script 输出：进入游戏首页", output.getvalue())
+
+    def test_startup_crash_logs_the_stderr_exception_and_hides_url_credentials(self):
+        error = "Traceback (most recent call last):\nConnectionError: http://name:pw@localhost:8080\n"
+        error += "\nThe above exception was the direct cause of the following exception:\n"
+        error += "MasterDataError: 无法更新任务前置数据库\n"
+        messages = []
+        with self.assertRaisesRegex(ValueError, "未返回最终 JSON.*退出码 1"):
+            run_pcr(
+                self.game, self.runner(omit_json=True, code=1, error_output=error), log=messages.append,
+            )
+        self.assertIn("pcr-script 错误：ConnectionError: http://<已隐藏>@localhost:8080", messages)
+        self.assertIn("pcr-script 错误：MasterDataError: 无法更新任务前置数据库", messages)
+        self.assertNotIn("name:pw", "\n".join(messages))
+
+    def test_stderr_cannot_replace_stdout_report(self):
+        messages = []
+        run_pcr(self.game, self.runner(error_output='\n{"status":"error"}\n'), log=messages.append)
+        self.assertIn("  schedule  complete", messages)
 
     def test_individual_rejects_multiple_tasks_before_launch(self):
         run_command = Mock()
@@ -118,7 +141,7 @@ class TestPCRBackend(unittest.TestCase):
         })
 
         def execute(task="quick_clean", code=0, verified=False):
-            def run_command(command, cwd, timeout, *, stdout):
+            def run_command(command, cwd, timeout, *, stdout, stderr):
                 self.assertEqual(command[:6], [
                     str(self.python), "-X", "utf8", "-u",
                     str(PROJECT_ROOT / "core" / "pcr_automas_job.py"), "--config",

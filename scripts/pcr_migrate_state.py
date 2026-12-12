@@ -1,16 +1,43 @@
-"""Carry pcr-script task state to a newly installed revision."""
+"""Carry pcr-script state and its public game database across revisions."""
 
 import argparse
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
 
 
+def migrate_masterdata(previous: Path, project: Path) -> None:
+    source = previous / "cache" / "redive_cn.db"
+    destination = project / "cache" / source.name
+    if not source.is_file() or destination.exists():
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".pcr-db-", dir=destination.parent) as temporary:
+        staged = Path(temporary) / source.name
+        try:
+            with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original, \
+                 closing(sqlite3.connect(staged)) as snapshot:
+                original.backup(snapshot)
+        except sqlite3.Error as error:
+            print(f"PCR 静态数据库缓存迁移失败，将由 pcr-script 重新下载：{error}", flush=True)
+            return
+        # pcr-script validates the schema and freshness when it opens this snapshot.
+        staged.rename(destination)
+    print(f"PCR 静态数据库缓存已迁移：{destination}", flush=True)
+
+
 def migrate(tools_root: Path, project: Path) -> None:
     tools_root, project = tools_root.resolve(), project.resolve()
     receipt = tools_root / "pcr-automas" / "local.json"
-    legacy = tools_root / "pcr-script"
+    legacy_root = tools_root / "pcr-script"
+    legacy = legacy_root
+    if not (legacy / "daily_task.py").is_file():
+        candidates = [path for path in legacy.glob("pcr-script-*") if (path / "daily_task.py").is_file()]
+        if len(candidates) == 1:
+            legacy = candidates[0]
     previous = legacy
     if receipt.is_file():
         try:
@@ -18,14 +45,14 @@ def migrate(tools_root: Path, project: Path) -> None:
             previous = Path(state["pcr_root"])
         except (OSError, KeyError, TypeError, ValueError):
             pass
-    if previous == legacy and not (legacy / "daily_task.py").is_file():
-        candidates = [path for path in legacy.glob("pcr-script-*") if (path / "daily_task.py").is_file()]
-        if len(candidates) == 1:
-            previous = candidates[0]
     previous = previous.resolve()
-    if project == previous or not previous.is_relative_to(tools_root):
-        return
-    if not (previous / "daily_task.py").is_file():
+    if previous == legacy_root:
+        previous = legacy.resolve()
+    # A previous update may already have switched the receipt to the new install.
+    for candidate in dict.fromkeys((previous, legacy.resolve())):
+        if candidate != project and candidate.is_relative_to(tools_root) and (candidate / "daily_task.py").is_file():
+            migrate_masterdata(candidate, project)
+    if project == previous or not previous.is_relative_to(tools_root) or not (previous / "daily_task.py").is_file():
         return
 
     daily = previous / "cache" / "daily"

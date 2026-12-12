@@ -122,7 +122,7 @@ def individual_task(raw):
     return (task, *args), settings
 
 
-def launch(context, log, stderr, raw):
+def launch(context, log, raw):
     try:
         installation = json.loads(INSTALL_CONFIG.read_text(encoding="utf-8-sig"))
         hub = Path(installation["hub_root"])
@@ -174,7 +174,7 @@ def launch(context, log, stderr, raw):
         check_pcr(game)
         log(f"ADB 设备 {serial} 已就绪，启动 pcr-script")
         run_pcr(
-            game, partial(run_command, cancelled=lambda: tasker.stopping, stderr=stderr),
+            game, partial(run_command, cancelled=lambda: tasker.stopping),
             log=log, individual=bool(raw),
         )
 
@@ -205,7 +205,7 @@ class DailyClearPcr(CustomAction):
                 raw = json.loads(getattr(argv, "custom_action_param", "") or "null")
                 if raw is not None and not isinstance(raw, dict):
                     raise ValueError("AUTO-MAS 公主连结任务参数应为对象")
-                launch(context, log, stream, raw)
+                launch(context, log, raw)
             except subprocess.TimeoutExpired:
                 log("公主连结运行或设备连接超时")
                 return False

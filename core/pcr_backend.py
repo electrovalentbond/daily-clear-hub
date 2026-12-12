@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 from collections.abc import Callable
 from functools import partial
+from os import SEEK_END
 from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory, TemporaryFile
+from typing import BinaryIO
 
 import yaml
 
 from core.config_loader import PROJECT_ROOT, GameConfig
+from core.errors import RunAborted
 
 
 VERIFIED_TASK_STATUSES = {"complete", "already_complete", "unavailable"}
@@ -17,6 +22,7 @@ UNVERIFIED_INDIVIDUAL_TASKS = frozenset({
     "free_gacha", "normal_gacha", "arena", "princess_arena", "research",
     "adventure_daily", "quick_clean", "shop_buy",
 })
+URL_CREDENTIALS = re.compile(r"(://)[^\s/\\@]+@")
 
 
 def _python_path(game: GameConfig) -> Path:
@@ -110,6 +116,18 @@ def run_pcr(
         _run_cli(game, run_command, config_path, log, individual_task=individual_task)
 
 
+def _log_stderr(stream: BinaryIO, log: Callable[[str], None]) -> None:
+    size = stream.seek(0, SEEK_END)
+    stream.seek(max(0, size - 8192))
+    tail = stream.read().decode("utf-8", errors="replace")
+    if size > 8192:
+        tail = tail.partition("\n")[2]
+    lines = [line for line in tail.splitlines() if line.strip()]
+    for line in lines[-16:]:
+        message = URL_CREDENTIALS.sub(r"\1<已隐藏>@", line)
+        log(f"pcr-script 错误：{message[:400]}")
+
+
 def _run_cli(
     game: GameConfig,
     run_command: Callable[..., int],
@@ -123,22 +141,29 @@ def _run_cli(
         str(_python_path(game)), "-X", "utf8", "-u", script,
         "--config", str(config_path),
     ]
-    with TemporaryFile() as output:
-        code = run_command(command, game.path("project_dir"), game.timeout, stdout=output)
+    with TemporaryFile() as output, TemporaryFile() as errors:
+        try:
+            code = run_command(command, game.path("project_dir"), game.timeout, stdout=output, stderr=errors)
+        except (OSError, RunAborted, subprocess.TimeoutExpired):
+            _log_stderr(errors, log)
+            raise
         output.seek(0)
         stdout = output.read().decode("utf-8", errors="replace")
 
-    # 日志在前，命令行约定最后输出一个带业务状态的 JSON 对象。
-    json_start = stdout.rfind("\n{") + 1
-    try:
-        report = json.loads(stdout[json_start:])
-    except json.JSONDecodeError:
-        report = None
-    if not isinstance(report, dict):
-        lines = [line for line in stdout.splitlines() if line.strip()]
-        for line in lines[-8:]:
-            log(f"pcr-script 输出：{line[:400]}")
-        raise ValueError(f"pcr-script 未返回最终 JSON 报告（退出码 {code}）；请查看上游 cache/daily/runs")
+        # 日志在前，命令行约定最后输出一个带业务状态的 JSON 对象。
+        json_start = stdout.rfind("\n{") + 1
+        try:
+            report = json.loads(stdout[json_start:])
+        except json.JSONDecodeError:
+            report = None
+        if not isinstance(report, dict):
+            lines = [line for line in stdout.splitlines() if line.strip()]
+            for line in lines[-8:]:
+                log(f"pcr-script 输出：{line[:400]}")
+            _log_stderr(errors, log)
+            raise ValueError(f"pcr-script 未返回最终 JSON 报告（退出码 {code}）；请查看上游 cache/daily/runs")
+        if code:
+            _log_stderr(errors, log)
 
     tasks = report.get("tasks")
     valid_tasks = isinstance(tasks, list) and bool(tasks) and all(

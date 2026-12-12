@@ -67,7 +67,7 @@ class TestPcrDiscovery(unittest.TestCase):
         ])
         check_pcr(resolved)
 
-        def record_process(command, cwd, timeout, *, stdout):
+        def record_process(command, cwd, timeout, *, stdout, stderr):
             config = Path(command[-1])
             self.assertEqual(resolved.path("project_dir"), cwd)
             values = yaml.safe_load(config.read_text(encoding="utf-8"))

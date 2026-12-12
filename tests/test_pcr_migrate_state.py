@@ -1,5 +1,7 @@
 import json
+import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -46,3 +48,29 @@ class PcrMigrationTests(unittest.TestCase):
             migrate(tools, project)
 
             self.assertTrue((project / journal).is_file())
+
+    def test_repairs_cache_after_receipt_already_points_to_new_revision(self):
+        with TemporaryDirectory() as temporary:
+            tools = Path(temporary)
+            previous = tools / "pcr-script" / "pcr-script-old"
+            project = tools / "pcr-script-new"
+            receipt = tools / "pcr-automas" / "local.json"
+            database = Path("cache/redive_cn.db")
+            (previous / database).parent.mkdir(parents=True)
+            (previous / "daily_task.py").touch()
+            receipt.parent.mkdir()
+            receipt.write_text(json.dumps({"pcr_root": str(project)}), encoding="utf-8")
+            with closing(sqlite3.connect(previous / database)) as connection:
+                connection.execute("CREATE TABLE cache_version (value TEXT)")
+                connection.execute("INSERT INTO cache_version VALUES ('old')")
+                connection.commit()
+
+            migrate(tools, project)
+            with closing(sqlite3.connect(project / database)) as connection:
+                self.assertEqual(connection.execute("SELECT value FROM cache_version").fetchone(), ("old",))
+                connection.execute("UPDATE cache_version SET value = 'current'")
+                connection.commit()
+
+            migrate(tools, project)
+            with closing(sqlite3.connect(project / database)) as connection:
+                self.assertEqual(connection.execute("SELECT value FROM cache_version").fetchone(), ("current",))

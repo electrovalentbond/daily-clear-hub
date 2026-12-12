@@ -77,7 +77,7 @@ git pull --ff-only
 
 结算时如果列表滑动未确认，脚本会用已识别的滚动条尝试恢复视图；界面暂时无法滚动时会继续等待结算。完成情况仍以实际读取到的「交给可可萝」计数为准。
 
-账号汇总只显示「停在 `DailyClearPcrRun`」时，打开 AUTO-MAS「历史记录」对应的运行详情，从附件打开 `run.worker.log`。搜索 `公主连结运行失败`、`失败原因`、`pcr-script 输出` 或 `[Agent:`。运行结束后，详细日志通常会归档到 AUTO-MAS 安装目录的 `history`。磁盘上的附件可能按数字编号。[AUTO-MAS 日志归档](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/core/history.py#L435-L489)
+账号汇总只显示「停在 `DailyClearPcrRun`」时，打开 AUTO-MAS「历史记录」对应的运行详情，从附件打开 `run.worker.log`。搜索 `公主连结运行失败`、`失败原因`、`pcr-script` 或 `[Agent:`。运行结束后，详细日志通常会归档到 AUTO-MAS 安装目录的 `history`。磁盘上的附件可能按数字编号。[AUTO-MAS 日志归档](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/core/history.py#L435-L489)
 
 如果本轮已启动上游脚本，可以在安装输出中 `pcr project:` 对应的目录下打开 `cache/daily/runs/`，查看对应时刻的 `console.log` 和 `summary.json`。用默认安装目录时，可用 PowerShell 读最近一份 `console.log`。[pcr-script 运行记录](https://github.com/Gibberer/pcr-script/blob/1578d7b9d9f68e4a2b2f857428fb2257a5a643ea/pcrscript/run_session.py)
 
@@ -89,7 +89,9 @@ $Log = Get-ChildItem (Join-Path $Install.pcr_root 'cache\daily\runs') -Recurse -
 if ($Log) { $Log.LastWriteTime; Get-Content -LiteralPath $Log.FullName -Tail 30 -Encoding UTF8 }
 ```
 
-新版接入会把预检、任务结果和 pcr-script 的错误输出追加到 `%LOCALAPPDATA%\DailyClearHub\pcr-automas.log`。已有托管可用 `git pull --ff-only` 更新仓库，再运行 `setup-windows.ps1 -Games pcr`。在托管启用「跟随来源目录」并点「立即同步」，单独跑一次公主连结，之后用下面命令读取文件。
+如果客户端停在标题动画，先看 `console.log` 里有没有 `活动日程`，以及同一运行目录的 `events.jsonl` 是否已记录「进入游戏首页」。pcr-script 在开始识别首页前会先读取国服活动数据库。启动时报「未返回最终 JSON 报告」时，可在 `run.worker.log` 搜索「pcr-script 错误」，或查看上游运行目录 `incident-*\details.json` 的 `exception` 字段。[pcr-script 启动顺序](https://github.com/Gibberer/pcr-script/blob/1578d7b9d9f68e4a2b2f857428fb2257a5a643ea/pcrscript/runtime.py#L194-L211)
+
+已有托管可在 AUTO-MAS 运行「开始更新」，勾选「公主连结」。安装步骤会尝试继承旧安装的国服活动数据库缓存。上游仍按原有规则验证缓存，并在需要时联网更新。单独重跑一项公主连结任务后，可用下面的命令读取本机适配器日志。
 
 ```powershell
 Get-Content (Join-Path $env:LOCALAPPDATA 'DailyClearHub\pcr-automas.log') -Tail 40 -Encoding UTF8
