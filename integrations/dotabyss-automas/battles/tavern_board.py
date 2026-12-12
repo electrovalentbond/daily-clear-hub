@@ -41,10 +41,12 @@ class Card:
 
 @dataclass(frozen=True)
 class Board:
+    """A preview can omit unreadable unselected cards and projected buffs."""
+
     turn: int
     phase: str
-    cards: tuple[Card, ...]
-    cells: tuple[frozenset[str], ...]
+    cards: tuple[Card | None, ...]
+    cells: tuple[frozenset[str], ...] | None
     selected: int | None = None
     preview_targets: frozenset[int] = frozenset()
     available: frozenset[int] = frozenset()
@@ -369,12 +371,20 @@ def read_board(ui, frame):
     skill_phase = phase == "skills"
     centers = SKILL_CARD_CENTERS if skill_phase else CARD_CENTERS
     cards = tuple(_read_card(frame, center, skill_phase) for center in centers)
-    if any(card is None for card in cards):
+    preview_targets = frozenset()
+    preview_category = None
+    if phase == "preview":
+        card = cards[selected]
+        if card is None:
+            return None
+        preview_category = card.category
+        preview_targets = _outlined_rooms(frame)
+    elif any(card is None for card in cards):
         return None
-    preview_targets = _outlined_rooms(frame) if phase == "preview" else frozenset()
-    preview_category = cards[selected].category if phase == "preview" else None
+
+    # Preview glow can obscure projected buffs. Skill selection uses the board after Next.
     cells = _read_cells(frame, preview_category, preview_targets)
-    if cells is None:
+    if cells is None and phase != "preview":
         return None
     available, selected_skill = _skills(frame) if skill_phase else (frozenset(), None)
     return Board(
