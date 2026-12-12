@@ -140,6 +140,42 @@ class TestTavernFlow(unittest.TestCase):
         self.assertIs(result, first_turn)
         self.assertEqual(clicks, [(1164, 280), (743, 479), (743, 479)])
 
+    def test_native_narrow_confirmation_opens_the_first_turn_once(self):
+        room = self.free_entry()
+        confirmation = self.confirmation_frame("free", room // 2)
+        fixture = self.cv2.imread(str(IMAGES / "dotabyss_tavern_native_start.png"))
+        self.assertIsNotNone(fixture)
+        # The sparse fixture keeps actual modal regions and first-turn HUD/card regions in place.
+        first_turn = fixture.copy()
+        for y, height, x, width in ((191, 55, 591, 98), (318, 59, 460, 357), (449, 63, 645, 208)):
+            area = (slice(y, y + height), slice(x, x + width))
+            confirmation[area] = fixture[area]
+            first_turn[area] = 0
+
+        for start, taps in ((room, [(1164, 280), (743, 479)]), (confirmation, [(743, 479)])):
+            with self.subTest(resume_on_confirmation=start is confirmation):
+                frame, elapsed = start, 0
+                clicks = []
+
+                def advance(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
+
+                def click(x, y):
+                    nonlocal frame
+                    clicks.append((x, y))
+                    self.assertEqual(clicks, taps[:len(clicks)])
+                    frame = first_turn if len(clicks) == len(taps) else confirmation
+
+                ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=click))
+                self.assertTrue(self.scenes.free_confirmation_visible(ui, confirmation))
+                with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=advance):
+                    board = self.tavern._open_board(ui, restarted=False)
+
+                self.assertEqual(clicks, taps)
+                self.assertEqual((board.turn, board.phase), (1, "cards"))
+                self.assertEqual([card.percent for card in board.cards], [10, 10, 5])
+
     def test_free_confirmation_requires_both_the_live_gold_button_and_its_label(self):
         room = self.free_entry()
         confirmation = self.confirmation_frame("free", room // 2)

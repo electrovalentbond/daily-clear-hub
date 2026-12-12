@@ -43,22 +43,26 @@ def free_confirmation_button(ui, frame):
         return None
     x, y, width, height = FREE_CONFIRM_START
     crop = frame[y:y + height, x:x + width]
-    # Match the dark caption in one channel so a change in the gold fill does not move the tap.
-    ink = template("tavern_scene_free_confirm_start")[4:-4, 5:-5, 1]
-    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(
-        crop[:, :, 1], ink, cv2.TM_CCOEFF_NORMED,
-    ))
-    if score < .87:
-        return None
-    label_height, label_width = ink.shape
+    # Match both observed caption sizes in one channel to accommodate the changing gold fill.
+    full_size = template("tavern_scene_free_confirm_start")[4:-4, 5:-5, 1]
+    compact = cv2.resize(full_size, None, fx=.96, fy=.94, interpolation=cv2.INTER_LINEAR)
     tx, ty, tw, th = FREE_CONFIRM_TAP
-    if (abs(x + left + label_width // 2 - (tx + tw // 2)) > 14
-            or abs(y + top + label_height // 2 - (ty + th // 2)) > 10):
-        return None
-    hsv = cv2.cvtColor(crop[top:top + label_height, left:left + label_width], cv2.COLOR_BGR2HSV)
-    gold = cv2.inRange(hsv, (13, 115, 185), (39, 255, 255))
-    # Keep a fixed tap inside the verified button through small frame-to-frame shifts.
-    return FREE_CONFIRM_TAP if np.count_nonzero(gold) >= .35 * gold.size else None
+    for ink in (full_size, compact):
+        _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(
+            crop[:, :, 1], ink, cv2.TM_CCOEFF_NORMED,
+        ))
+        if score < .87:
+            continue
+        label_height, label_width = ink.shape
+        if (abs(x + left + label_width // 2 - (tx + tw // 2)) > 14
+                or abs(y + top + label_height // 2 - (ty + th // 2)) > 10):
+            continue
+        hsv = cv2.cvtColor(crop[top:top + label_height, left:left + label_width], cv2.COLOR_BGR2HSV)
+        gold = cv2.inRange(hsv, (13, 115, 185), (39, 255, 255))
+        if np.count_nonzero(gold) >= .35 * gold.size:
+            # Keep a fixed tap inside the verified button through small frame-to-frame shifts.
+            return FREE_CONFIRM_TAP
+    return None
 
 
 def settlement_visible(ui, frame):
