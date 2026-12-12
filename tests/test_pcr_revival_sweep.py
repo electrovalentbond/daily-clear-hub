@@ -56,7 +56,7 @@ class PCRRevivalSweepTest(unittest.TestCase):
         self.enterContext(patch.dict(sys.modules, modules))
         self.sweep = importlib.import_module("core.pcr_revival_sweep")
         self.ui = Mock()
-        self.runner = SimpleNamespace(ui=self.ui, check_deadline=Mock(), log=Mock(), report={})
+        self.runner = SimpleNamespace(ui=self.ui, check_deadline=Mock(), log=Mock(), report={}, report_progress=Mock())
         self.flow = self.sweep.MapHardSweep(self.runner)
         self.ui.number.side_effect = lambda frame, roi: (
             int(item.text) if (item := frame.find(r"\d+", roi, exact=True)) else None
@@ -270,6 +270,40 @@ class PCRRevivalSweepTest(unittest.TestCase):
             call("取消", self.sweep.BULK_CANCEL, exact=True),
         ])
 
+    def test_legacy_bulk_rows_use_the_separate_hard_badge_and_match_the_preview_names(self):
+        selector = Frame(("关卡一览", 470, 45), ("全选", 828, 102), ("一键扫荡", 814, 485), ("1", 803, 415),
+                         ("缪斯镇1-1", 165, 145), ("普通", 225, 173),
+                         ("缪斯镇1-1", 165, 210), ("困难", 225, 238), ("1/3", 467, 238),
+                         ("缪斯镇1-2", 165, 275), ("HARD", 225, 303), ("1/3", 467, 303))
+        preview = Frame(("一键扫荡确认", 470, 45), ("挑战", 590, 482), ("16", 245, 358),
+                        ("缪斯镇1-1", 165, 140), ("困难", 225, 162), ("1", 860, 160),
+                        ("缪斯镇1-2", 165, 200), ("剩余挑战次数:1/3", 440, 228), ("1", 860, 220))
+        self.bulk_setup(preview)
+        self.flow.bulk_list.return_value = selector
+        self.assertEqual(self.flow.try_bulk(), {"1-1": 1, "1-2": 1})
+        self.assertEqual(self.ui.click.call_args_list, [call((919, 140)), call((851, 226), delay=.2),
+                                                       call((851, 291), delay=.2), call(selector.items[2]),
+                                                       call(preview.items[1])])
+        self.flow.settle_bulk.assert_called_once_with({"1-1": 1, "1-2": 1})
+        self.assertLess(self.ui.swipe.call_count, 5)
+
+    def test_same_themed_title_with_normal_badge_is_rejected_in_the_preview(self):
+        preview = Frame(("缪斯镇1-1", 165, 140), ("普通", 225, 164))
+        self.assertEqual(self.sweep.bulk_preview_rows(preview, {"缪斯镇1-1": "1-1"}), {})
+
+    def test_a_themed_row_without_hard_or_a_labelled_daily_limit_is_not_selected(self):
+        list_frame = Frame(("缪斯镇1-1", 165, 145), ("1/3", 467, 172))
+        self.flow.bulk_list = Mock(return_value=list_frame)
+        self.assertEqual(self.flow.bulk_counts(list_frame), {})
+        self.ui.click.assert_not_called()
+
+    def test_bulk_results_are_only_followed_by_checks_for_unverified_stages(self):
+        self.flow.try_bulk = Mock(return_value={"1-1": 3, "1-3": 0, "1-4": 1, "1-5": 0})
+        self.flow.stage = Mock(return_value=None)
+        self.assertTrue(self.flow.run())
+        self.flow.stage.assert_called_once_with("1-2")
+        self.assertEqual(self.runner.report["sweep_counts"], {"1-1": 3, "1-2": 0, "1-3": 0, "1-4": 1, "1-5": 0})
+
     def test_bulk_does_not_submit_again_when_counts_stay_nonzero(self):
         screen = self.bulk_screen()
         self.ui.capture.return_value = screen
@@ -289,6 +323,19 @@ class PCRRevivalSweepTest(unittest.TestCase):
             self.flow.settle_bulk({"1-1": 1})
         self.assertEqual(self.ui.click.call_args_list, [call(receipt.items[1]), call((919, 140))])
         self.flow.leave_bulk.assert_called_once_with()
+
+    def test_exhausted_legacy_row_is_verified_without_resubmitting_after_receipt(self):
+        receipt = Frame(("扫荡结果", 475, 45), ("确认", 485, 475))
+        selector = Frame(("关卡一览", 470, 45), ("今日无法挑战", 460, 181))
+        self.ui.capture.side_effect = [receipt, selector]
+        self.flow.bulk_counts = Mock(return_value={})
+        self.flow.leave_bulk = Mock()
+        self.flow.stage = Mock(return_value=self.detail(0, stage="1-1"))
+        self.flow.leave_stage = Mock()
+        self.flow.settle_bulk({"1-1": 3})
+        self.assertEqual(self.ui.click.call_args_list, [call(receipt.items[1])])
+        self.flow.stage.assert_called_once_with("1-1")
+        self.flow.leave_stage.assert_called_once_with("1-1")
 
     def test_split_starts_on_visible_part_and_does_not_switch_after_block(self):
         screen = Frame()
