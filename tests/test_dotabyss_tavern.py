@@ -1,5 +1,6 @@
 import sys
 import unittest
+from itertools import cycle
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
@@ -96,6 +97,65 @@ class TestTavernFlow(unittest.TestCase):
                 self.assertIs(frame, first_turn)
                 self.assertEqual(len(clicks), len(taps))
                 self.assertGreaterEqual(clicks[-1] - clicks[-2], self.common.SUBMIT_RETRY_SECONDS)
+
+    def test_tinted_confirmation_with_moving_caption_keeps_a_stable_tap(self):
+        room = self.free_entry()
+        confirmation = self.confirmation_frame("free", room // 2)
+        x, y, width, height = 688, 461, 111, 36
+        caption = confirmation[y:y + height, x:x + width]
+        blue, green, red = self.np.moveaxis(caption, -1, 0)
+        fill = (blue < 90) & (green >= 150) & (red >= 225)
+        variants = []
+        for offset, color in ((3, (0, 185, 245)), (-3, (5, 217, 252)), (0, (25, 168, 235))):
+            variant = confirmation.copy()
+            variant[y:y + height, x - 5:x + width + 5] = color
+            moved = caption.copy()
+            moved[fill] = color
+            variant[y:y + height, x + offset:x + offset + width] = moved
+            variants.append(variant)
+
+        first_turn = self.np.zeros_like(room)
+        frames = cycle(variants)
+        elapsed = 0
+        clicks = []
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def screenshot():
+            if not clicks:
+                return room
+            if len(clicks) < 3:
+                return next(frames)
+            return first_turn
+
+        def click(x, y):
+            clicks.append((x, y))
+
+        ui = self.common.BattleUI(SimpleNamespace(screenshot=screenshot, click=click))
+        with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=advance):
+            result = self.scenes.start_tavern(ui, lambda frame: frame is first_turn)
+
+        self.assertIs(result, first_turn)
+        self.assertEqual(clicks, [(1164, 280), (743, 479), (743, 479)])
+
+    def test_free_confirmation_requires_both_the_live_gold_button_and_its_label(self):
+        room = self.free_entry()
+        confirmation = self.confirmation_frame("free", room // 2)
+        disabled = confirmation.copy()
+        disabled[454:506, 647:842] //= 2
+        wrong_caption = confirmation.copy()
+        wrong_caption[461:497, 688:799] = (0, 201, 252)
+        exit_caption = self.common.template("tavern_exit_confirm")
+        height, width = exit_caption.shape[:2]
+        wrong_caption[457:457 + height, 711:711 + width] = exit_caption
+        ui = self.common.BattleUI(None)
+
+        for name, frame in (("disabled button", disabled), ("exit label", wrong_caption)):
+            with self.subTest(name=name):
+                self.assertTrue(self.scenes.free_confirmation_visible(ui, frame))
+                self.assertIsNone(self.scenes.free_confirmation_button(ui, frame))
 
     def test_replay_and_game_exit_cannot_confirm_a_free_tavern_game(self):
         room = self.free_entry()

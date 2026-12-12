@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.7.2",
+    "version": "1.7.3",
     "description": "自动将绑定的日文 DMM 游戏客户区调整为 1280×720。启动、领奖和战斗均使用本地截图识别。",
     "controller": [
         {

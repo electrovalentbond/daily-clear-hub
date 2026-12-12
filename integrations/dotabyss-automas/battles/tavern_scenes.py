@@ -3,8 +3,7 @@
 import cv2
 import numpy as np
 
-from .claims import _gold_button
-from .common import CONFIRM_TITLE, template
+from .common import CONFIRM_TITLE, BattleError, template
 
 
 OPENING_LABEL = (1100, 243, 134, 66)
@@ -12,6 +11,7 @@ REPLAY_TICKET = (1129, 279, 44, 37)
 FREE_CONFIRM_TITLE = (591, 191, 98, 55)
 FREE_CONFIRM_BODY = (460, 318, 357, 59)
 FREE_CONFIRM_START = (659, 449, 168, 60)
+FREE_CONFIRM_TAP = (688, 461, 111, 36)
 
 
 def tavern_visible(ui, frame):
@@ -31,7 +31,7 @@ def replay_visible(ui, frame):
 def free_confirmation_visible(ui, frame):
     """Identify the prompt to start today's free tavern game."""
     return bool(
-        ui.find_bright("tavern_scene_free_confirm_title", frame, region=FREE_CONFIRM_TITLE)
+        ui.find_bright("tavern_scene_free_confirm_title", frame, region=FREE_CONFIRM_TITLE, threshold=.88)
         and ui.find_bright("tavern_scene_free_confirm_body", frame, region=FREE_CONFIRM_BODY,
                            threshold=.88)
         and not replay_visible(ui, frame)
@@ -41,9 +41,24 @@ def free_confirmation_visible(ui, frame):
 def free_confirmation_button(ui, frame):
     if not free_confirmation_visible(ui, frame):
         return None
-    button = ui.find("tavern_scene_free_confirm_start", frame, region=FREE_CONFIRM_START,
-                     threshold=.90)
-    return button if button and _gold_button(frame, button) else None
+    x, y, width, height = FREE_CONFIRM_START
+    crop = frame[y:y + height, x:x + width]
+    # Match the dark caption in one channel so a change in the gold fill does not move the tap.
+    ink = template("tavern_scene_free_confirm_start")[4:-4, 5:-5, 1]
+    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(
+        crop[:, :, 1], ink, cv2.TM_CCOEFF_NORMED,
+    ))
+    if score < .87:
+        return None
+    label_height, label_width = ink.shape
+    tx, ty, tw, th = FREE_CONFIRM_TAP
+    if (abs(x + left + label_width // 2 - (tx + tw // 2)) > 14
+            or abs(y + top + label_height // 2 - (ty + th // 2)) > 10):
+        return None
+    hsv = cv2.cvtColor(crop[top:top + label_height, left:left + label_width], cv2.COLOR_BGR2HSV)
+    gold = cv2.inRange(hsv, (13, 115, 185), (39, 255, 255))
+    # Keep a fixed tap inside the verified button through small frame-to-frame shifts.
+    return FREE_CONFIRM_TAP if np.count_nonzero(gold) >= .35 * gold.size else None
 
 
 def settlement_visible(ui, frame):
@@ -124,14 +139,24 @@ def start_tavern(ui, active):
     )
     if active(frame):
         return frame
-    return ui.navigate(
-        lambda frame: free_confirmation_button(ui, frame),
-        active,
-        description="确认免费营业并进入出牌界面",
-        timeout=22,
-        submit=True,
-        dismiss_popups=False,
-    )
+    prompt_frames = button_frames = 0
+
+    def confirm(frame):
+        nonlocal prompt_frames, button_frames
+        button = free_confirmation_button(ui, frame)
+        if button:
+            button_frames += 1
+        if button or free_confirmation_visible(ui, frame):
+            prompt_frames += 1
+        return button
+
+    try:
+        return ui.navigate(confirm, active, description="免费营业确认后的出牌界面",
+                           timeout=22, submit=True, dismiss_popups=False)
+    except BattleError as exc:
+        if exc.status in {"wrong_scene", "blocked"}:
+            ui.report(f"免费营业确认检测到弹窗 {prompt_frames} 帧，可用按钮 {button_frames} 帧")
+        raise
 
 
 def skip_replay(ui):
