@@ -284,7 +284,11 @@ def _stamina_stages(ui, frame):
 
 def _event_stamina(ui, frame):
     if story_event(ui, frame):
-        return _stamina_amount(frame, STORY_STAMINA, fraction=True, cutoff=.62)
+        # Try the softer strokes first. Some newer panels need the higher white threshold.
+        amount = _stamina_amount(frame, STORY_STAMINA, fraction=True, cutoff=.62)
+        if amount is not None:
+            return amount
+        return _stamina_amount(frame, STORY_STAMINA, fraction=True)
     return _stamina_amount(frame, STAMINA, fraction=True)
 
 
@@ -313,7 +317,10 @@ def _pick_stamina_stage(ui, frame, stamina):
             if not row:
                 continue
             cleared, click_x, click_y = row
-            cost = read_number(frame, (x + w, y - 3, 1217 - x - w, h + 7), min_height=10, cutoff=.62)
+            cost_region = (x + w, y - 3, 1217 - x - w, h + 7)
+            cost = read_number(frame, cost_region, min_height=10, cutoff=.62)
+            if cost is None:
+                cost = read_number(frame, cost_region, min_height=10)
         else:
             blue, green, red = frame[y - 12, x - 8]
             if blue > 95 or green < 140 or red < 210:

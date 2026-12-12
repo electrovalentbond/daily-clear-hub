@@ -211,6 +211,30 @@ class TestDotAbyssEvent(unittest.TestCase):
                 frame[y:y + height, 499:x + width] = 0
                 self.assertIsNone(self.event._stamina_amount(frame, self.event.STAMINA, fraction=True))
 
+    def test_story_hard_reads_native_stamina_and_cleared_stage_cost(self):
+        frame = self.cv2.imread(str(IMAGES / "dotabyss_story_event_hard_stamina.png"))
+        self.assertIsNotNone(frame)
+        ui = self.common.BattleUI(None)
+        for width in range(1275, 1286):
+            with self.subTest(width=width):
+                resized = self.cv2.resize(frame, (width, 720))
+                scene = self.cv2.resize(resized, (1280, 720))
+                self.assertTrue(self.event._stamina_stages(ui, scene))
+                stamina = self.event._event_stamina(ui, scene)
+                self.assertEqual(stamina, 383)
+                self.assertEqual(self.event._pick_stamina_stage(ui, scene, stamina), (True, 1173, 357, 40))
+                self.assertIsNone(self.event._pick_stamina_stage(ui, scene, 39))
+
+    def test_story_stamina_prefers_the_stroke_mask_that_preserves_older_digits(self):
+        crop = self.cv2.imread(str(IMAGES / "dotabyss_story_event_older_hud.png"))
+        self.assertIsNotNone(crop)
+        x, y, width, height = self.story.STORY_STAMINA
+        frame = self.story_stages(hard=True)
+        frame[y:y + height, x:x + width] = crop
+        resized = self.cv2.resize(frame, (1279, 720))
+        scene = self.cv2.resize(resized, (1280, 720))
+        self.assertEqual(self.event._event_stamina(self.common.BattleUI(None), scene), 101)
+
     def test_yellow_balances_still_require_stamina_icon_and_exact_deduction(self):
         frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)
         ui = self.common.BattleUI(None)
