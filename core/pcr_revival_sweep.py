@@ -40,6 +40,7 @@ LOCKED_STAGE = r"关卡尚未解锁|关卡未解锁|关卡尚未开放|通关(?:
 HARD_MAP_STAGES = frozenset(f"1-{number}" for number in range(1, 6))
 MAX_HARD_STAMINA = 20
 BULK_ENTRANCE = (875, 110, 955, 177)
+BULK_ENTRANCE_LABEL = (886, 137, 950, 169)
 BULK_TITLE = (265, 0, 705, 80)
 BULK_CANCEL = (435, 440, 715, 529)
 BULK_ACTION = (695, 440, 930, 529)
@@ -82,7 +83,7 @@ def run_in_revival_parts(runner, action):
     from core.pcr_revival_parts import current_part, switch_part
 
     screen = runner.ui.last if runner.ui.last is not None else runner.ui.capture()
-    first = current_part(screen)
+    first = current_part(screen, runner.ui)
     if first is None:
         return {"当前活动": action("当前活动", {})}
     second = "后篇" if first == "前篇" else "前篇"
@@ -233,8 +234,10 @@ class MapHardSweep:
 
     def click_bulk_entry(self, screen, *, offset=11):
         button = screen.find("扫荡", BULK_ENTRANCE, exact=True)
-        if button is None:
-            button = self.ui.read_region(screen, BULK_ENTRANCE, classify=False).find("扫荡", BULK_ENTRANCE, exact=True)
+        for roi in (BULK_ENTRANCE_LABEL, BULK_ENTRANCE):
+            if button is not None:
+                break
+            button = self.ui.read_region(screen, roi, classify=False).find("扫荡", roi, exact=True)
         if button is None:
             return False
         x, y = button.center
@@ -479,6 +482,13 @@ class MapHardSweep:
             # Small outlined labels may disappear from OCR while a different
             # stage number remains readable. Navigate inside a verified detail.
             neighbor = nearby_stage(screen, enlarged, name)
+            if neighbor is None:
+                wanted = int(name[-1])
+                for candidate in (wanted - 1, wanted + 1):
+                    if 1 <= candidate <= 5:
+                        neighbor = map_stage_label(self.ui, screen, f"1-{candidate}", enlarged=enlarged)
+                        if neighbor is not None:
+                            break
             if neighbor and (detail := self.open_map_stage(neighbor)) is not None:
                 start = int(normalized(neighbor.text)[-1])
                 wanted = int(name[-1])

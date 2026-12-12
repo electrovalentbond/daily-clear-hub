@@ -26,7 +26,7 @@ class AutoMasRevivalEventOnce(RevivalEventOnce):
             return super().run()
         self.report_progress("进入复刻活动")
         self.enter()
-        if self.layout != "map" or (not self.state.complete and current_part(self.ui.last) is None):
+        if self.layout != "map" or (not self.state.complete and current_part(self.ui.last, self.ui) is None):
             return super().run()
 
         vh = SweepVeryHardBoss(self.robot)

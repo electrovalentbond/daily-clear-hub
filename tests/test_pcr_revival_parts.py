@@ -92,14 +92,31 @@ class RevivalPartNavigationTest(unittest.TestCase):
         self.assertIs(self.parts.switch_part(runner, self.front, "后篇"), self.back)
         self.assertEqual(runner.ui.click.call_args_list, [call((50, 79)), call((775, 495))])
 
+    def test_front_switch_recovers_the_reverse_label_with_focused_ocr(self):
+        runner = SimpleNamespace(ui=Mock(), check_deadline=Mock(), entry_dialog=Mock(return_value=False),
+                                 story_dialog=Mock(return_value=False))
+        front = Frame(("超后_", 663, 111), layout="map")
+        front.items[0].score = .55
+        switch_on_map = Frame(("去后篇", 663, 106))
+        left, right = self.parts.PART_SWITCH_REGIONS
+        runner.ui.capture.return_value = front
+        runner.ui.read_region.side_effect = [Frame(), switch_on_map]
+        self.assertIs(self.parts.switch_part(runner, self.back, "前篇"), front)
+        runner.ui.click.assert_called_once_with((664, 83))
+        self.assertEqual(runner.ui.read_region.call_args_list,
+                         [call(front, left, classify=False), call(front, right, classify=False)])
+
     def test_wrong_layout_or_visible_modal_never_switches(self):
         runner = SimpleNamespace(ui=Mock())
-        for screen in (Frame(("去前篇", 664, 109), layout="list"),
-                       Frame(("去前篇", 664, 109), ("首领详情", 445, 28), layout="map"),
-                       Frame(("去前篇", 464, 109), layout="map")):
+        runner.ui.read_region.side_effect = lambda screen, *_args, **_kwargs: screen
+        outside_map = Frame(("去前篇", 664, 109), layout="list")
+        visible_modal = Frame(("去前篇", 664, 109), ("首领详情", 445, 28), layout="map")
+        for screen in (outside_map, visible_modal, Frame(("去前篇", 464, 109), layout="map")):
             self.assertIsNone(self.parts.current_part(screen))
             with self.assertRaises(EventUIError):
                 self.parts.switch_part(runner, screen, "前篇")
+        self.assertTrue(all(args[0] not in (outside_map, visible_modal)
+                            for args, _ in runner.ui.read_region.call_args_list))
         runner.ui.click.assert_not_called()
 
     def test_gold_arrow_alone_cannot_click_an_unrelated_screen(self):

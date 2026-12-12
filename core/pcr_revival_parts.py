@@ -43,19 +43,26 @@ def guided_switch(screen):
     return None
 
 
-def switch_label(screen):
+def switch_label(screen, ui=None):
     if event_layout.event_layout(screen) != "map":
         return None
-    if screen.find(r"扫荡券确认|首领详情|BOSS详情|关卡详情|获得活动登录奖励|活动说明", (100, 0, 855, 360)):
+    modal = r"扫荡券确认|一键扫荡确认|关卡一览|首领详情|BOSS详情|关卡详情|获得活动登录奖励|活动说明"
+    if sweep_result(screen) or screen.find(modal, (100, 0, 855, 360)):
         return None
-    matches = [item for roi in PART_SWITCH_REGIONS
-               if (item := screen.find(r"去[前后]篇", roi, exact=True)) and item.score >= .88]
-    return matches[0] if len(matches) == 1 else None
+    for focused in ((False, True) if ui is not None else (False,)):
+        matches = []
+        for roi in PART_SWITCH_REGIONS:
+            view = ui.read_region(screen, roi, classify=False) if focused else screen
+            if (item := view.find(r"去[前后]篇", roi, exact=True)) and item.score >= .88:
+                matches.append(item)
+        if matches:
+            return matches[0] if len(matches) == 1 else None
+    return None
 
 
-def current_part(screen):
+def current_part(screen, ui=None):
     """Identify a part by the reverse switch on a recognized map or hub."""
-    if screen is None or (item := switch_label(screen)) is None:
+    if screen is None or (item := switch_label(screen, ui)) is None:
         return None
     return OPPOSITE_PART[normalized(item.text)[1:]]
 
@@ -63,12 +70,12 @@ def current_part(screen):
 def switch_part(runner, screen, part):
     """Request an observed switch and wait for the reverse label to appear."""
     ui = runner.ui
-    observed = current_part(screen)
+    label = switch_label(screen, ui) if screen is not None else None
+    observed = OPPOSITE_PART[normalized(label.text)[1:]] if label else None
     if observed == part and not guided_switch(screen):
         return screen
     if part not in OPPOSITE_PART or observed != OPPOSITE_PART[part]:
         raise EventUIError(f"未核实复刻活动的{part}切换入口")
-    label = switch_label(screen)
     x, y = label.center
     ui.click(guided_switch(screen) or (x, y - 26))
     for _ in range(35):
@@ -79,7 +86,7 @@ def switch_part(runner, screen, part):
         if event_layout.map_dialogue(screen):
             ui.click((775, 495))
             continue
-        observed = current_part(screen)
+        observed = current_part(screen, ui)
         if observed == part:
             return screen
         if observed is None and runner.story_dialog(screen):

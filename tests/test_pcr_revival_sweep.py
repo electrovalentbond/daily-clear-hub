@@ -187,6 +187,24 @@ class PCRRevivalSweepTest(unittest.TestCase):
         self.assertEqual(self.ui.click.call_args_list, [call((181, 361)), call(self.sweep.PREVIOUS_STAGE)])
         self.ui.swipe.assert_not_called()
 
+    def test_obscured_final_stage_can_use_an_adjacent_number_read_below_its_badge(self):
+        screen = Frame()
+        enlarged = Frame(("3/3", 600, 246))
+        adjacent = Frame(("1-4", 552, 302))
+        self.flow.open_hard = Mock(return_value=screen)
+        self.ui.read_region.side_effect = [enlarged, Frame(), Frame(), adjacent]
+        details = iter([self.detail(3, stage="1-4"), self.detail(3, stage="1-5")])
+
+        def wait(predicate, _, *, timeout):
+            frame = next(details)
+            self.assertTrue(predicate(frame))
+            return frame
+
+        self.ui.wait.side_effect = wait
+        self.assertIsNotNone(self.flow.stage("1-5"))
+        self.assertEqual(self.ui.click.call_args_list, [call((552, 247)), call(self.sweep.NEXT_STAGE)])
+        self.ui.swipe.assert_not_called()
+
     def test_first_stage_still_requires_a_matching_detail_title(self):
         screen = Frame(("1-2", 181, 416))
         self.flow.open_hard = Mock(return_value=screen)
@@ -240,7 +258,7 @@ class PCRRevivalSweepTest(unittest.TestCase):
         self.ui.read_region.side_effect = None
         self.ui.read_region.return_value = Frame(("扫荡", 919, 151))
         self.assertTrue(self.flow.click_bulk_entry(full_frame))
-        self.ui.read_region.assert_called_once_with(full_frame, self.sweep.BULK_ENTRANCE, classify=False)
+        self.ui.read_region.assert_called_once_with(full_frame, self.sweep.BULK_ENTRANCE_LABEL, classify=False)
         self.ui.click.assert_called_once_with((919, 140))
 
     def test_bulk_entry_retries_only_while_the_hard_map_is_still_verified(self):
@@ -343,7 +361,7 @@ class PCRRevivalSweepTest(unittest.TestCase):
         complete = {"status": "complete", "swept": 1}
         blocked = {"status": "blocked", "reason": "未核实回执"}
         switch = Mock()
-        module = SimpleNamespace(current_part=lambda frame: "后篇", switch_part=switch)
+        module = SimpleNamespace(current_part=lambda frame, ui: "后篇", switch_part=switch)
         with patch.dict(sys.modules, {"core.pcr_revival_parts": module}):
             action = Mock(side_effect=[complete, blocked])
             parts = self.sweep.run_in_revival_parts(self.runner, action)
