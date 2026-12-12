@@ -9,15 +9,25 @@ DRINK = "drink"
 SERVICE = "service"
 BUFFS = frozenset((FOOD, DRINK, SERVICE))
 STAFF = tuple(range(9))
+(
+    LEFT_TOP, CENTER_TOP, RIGHT_TOP,
+    LEFT_MIDDLE, CENTER_MIDDLE, RIGHT_MIDDLE,
+    LEFT_BOTTOM, CENTER_BOTTOM, RIGHT_BOTTOM,
+) = STAFF
 CARD_PRIORITY = {5: 2, 10: 1, 80: 0}
 FULL_BUFF_CARD_PRIORITY = {80: 2, 5: 1, 10: 0}
 CARD_TARGET_COUNTS = {5: 9, 10: 3, 80: 1}
 MAX_RESTARTS = 3
 
 # These positions and effects come from the actual staff proposal panels.
-SPREADS = {3: (SERVICE, DRINK), 4: (DRINK, SERVICE), 5: (FOOD, DRINK), 7: (DRINK, FOOD)}
-ROUND_TWO_STAFF = (1, 3, 4, 5)
-BOTTOM_ROW = (6, 7, 8)
+SPREADS = {
+    LEFT_MIDDLE: (SERVICE, DRINK),
+    CENTER_MIDDLE: (DRINK, SERVICE),
+    RIGHT_MIDDLE: (FOOD, DRINK),
+    CENTER_BOTTOM: (DRINK, FOOD),
+}
+TOP_SCORE_ORDER = (RIGHT_TOP, CENTER_TOP, LEFT_TOP)
+LOWER_SCORE_SKILLS = (LEFT_BOTTOM, RIGHT_BOTTOM)
 FIRST_TURN_BUFF_PRIORITY = {SERVICE: 2, DRINK: 1, FOOD: 0}
 
 
@@ -90,33 +100,29 @@ def _best_spread(cells, available):
 
 
 def _score_skill(cells, available, scores):
+    for position in TOP_SCORE_ORDER:
+        if position in available:
+            return position
+
     weights = _weights(scores)
-    bonuses = {6: 20 * sum(weights), 7: 0,
-               8: 30 * sum(weight for weight, cell in zip(weights, cells) if FOOD in cell)}
-    choices = [index for index in BOTTOM_ROW if index in available]
-    if choices:
-        return max(choices, key=lambda index: bonuses[index])
-    # Staff can propose only once. The other score skills are in the first row.
-    top_row = (0, 2, 1) if all_buffed(cells) else (1, 0, 2)
-    return next((index for index in top_row if index in available), None)
+    bonuses = {
+        LEFT_BOTTOM: 20 * sum(weights),
+        RIGHT_BOTTOM: 30 * sum(weight for weight, cell in zip(weights, cells) if FOOD in cell),
+    }
+    choices = (position for position in LOWER_SCORE_SKILLS if position in available)
+    return max(choices, key=bonuses.__getitem__, default=None)
 
 
 def choose_skill(turn: int, card_percent: int, cells, available: Collection[int], *, scores=None):
     """Choose a verified available staff position from the board after the card."""
-    if len(cells) != len(STAFF) or card_percent not in CARD_PRIORITY:
+    if not (1 <= turn <= 5 and len(cells) == len(STAFF) and card_percent in CARD_PRIORITY):
         return None
     if turn == 1:
-        return 6 if 6 in available else None
-    if turn == 2:
-        if card_percent != 5:
-            return 8 if 8 in available else None
-        choices = [index for index in ROUND_TWO_STAFF if index in available]
-        spread = _best_spread(cells, choices)
-        return spread if spread is not None else next(iter(choices), None)
-    if 3 <= turn <= 5:
-        if not all_buffed(cells):
-            spread = _best_spread(cells, available)
-            if spread is not None:
-                return spread
-        return _score_skill(cells, available, scores)
-    return None
+        return LEFT_BOTTOM if LEFT_BOTTOM in available else None
+    if turn == 2 and card_percent != 5:
+        return RIGHT_BOTTOM if RIGHT_BOTTOM in available else None
+    if not all_buffed(cells):
+        spread = _best_spread(cells, available)
+        if spread is not None:
+            return spread
+    return _score_skill(cells, available, scores)

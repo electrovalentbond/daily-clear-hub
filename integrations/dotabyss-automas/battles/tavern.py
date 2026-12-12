@@ -2,7 +2,7 @@
 
 from .common import BattleError
 from .tavern_board import decide_button, next_button, read_board, read_phase, read_turn, skill_button
-from .tavern_policy import MAX_RESTARTS, all_buffed, choose_card, choose_skill, should_restart
+from .tavern_policy import LOWER_SCORE_SKILLS, MAX_RESTARTS, all_buffed, choose_card, choose_skill, should_restart
 from .tavern_scenes import (
     finish_tavern, finished_today, free_confirmation_visible, open_tavern, replay_visible, settlement_visible,
     skip_replay, start_tavern, tavern_visible,
@@ -94,8 +94,8 @@ def _pick_skill(ui, board, percent):
     pick = choose_skill(turn, percent, board.cells, board.available, scores=board.scores)
     if pick is None:
         raise BattleError(f"无法核对酒馆第{turn}轮的可用角色技能")
-    if turn >= 3 and pick < 3:
-        ui.report(f"第{turn}轮第三排技能已用完，改用可用的加分技能")
+    if pick in LOWER_SCORE_SKILLS and (turn >= 3 or (turn == 2 and percent == 5)):
+        ui.report(f"第{turn}轮上排加分技能已用完，改用可用的下排加分技能")
 
     def select(frame):
         if _board_phase(ui, frame, turn, "skills"):

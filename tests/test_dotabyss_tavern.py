@@ -1,6 +1,6 @@
 import sys
 import unittest
-from itertools import cycle
+from itertools import cycle, product
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
@@ -20,7 +20,7 @@ class TestTavernFlow(unittest.TestCase):
             import numpy as np
 
             with patch.object(sys, "path", [str(PROJECT), *sys.path]):
-                from battles import common, tavern, tavern_board, tavern_scenes
+                from battles import common, tavern, tavern_board, tavern_policy, tavern_scenes
         except ImportError as exc:
             if exc.name in {"numpy", "cv2"}:
                 self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
@@ -28,6 +28,7 @@ class TestTavernFlow(unittest.TestCase):
         self.common = common
         self.cv2, self.np = cv2, np
         self.tavern = tavern
+        self.policy = tavern_policy
         self.scenes = tavern_scenes
         self.Card = tavern_board.Card
         self.Board = tavern_board.Board
@@ -230,26 +231,26 @@ class TestTavernFlow(unittest.TestCase):
     def test_five_turns_confirm_only_the_selected_card_and_live_staff(self):
         used = set()
         scenes = []
-        for turn, offers, before, after, chosen, staff in (
-            (1, (("drink", 10), ("food", 10), ("service", 5)), frozenset(), SERVICE, 2, 6),
-            (2, (("drink", 80), ("service", 10), ("food", 80)), SERVICE, MISSING_FOOD, 1, 8),
-            (3, (("food", 5), ("drink", 10), ("service", 80)), MISSING_FOOD, FULL, 0, 7),
-            (4, (("food", 5), ("drink", 10), ("service", 80)), FULL, FULL, 2, 0),
-            (5, (("food", 5), ("drink", 10), ("service", 80)), FULL, FULL, 2, 2),
+        for turn, offers, before, after, chosen, position in (
+            (1, (("drink", 10), ("food", 10), ("service", 5)), frozenset(), SERVICE, 2, self.policy.LEFT_BOTTOM),
+            (2, (("drink", 80), ("service", 10), ("food", 80)), SERVICE, MISSING_FOOD, 1, self.policy.RIGHT_BOTTOM),
+            (3, (("food", 5), ("drink", 10), ("service", 80)), MISSING_FOOD, FULL, 0, self.policy.RIGHT_TOP),
+            (4, (("food", 5), ("drink", 10), ("service", 80)), FULL, FULL, 2, self.policy.CENTER_TOP),
+            (5, (("food", 5), ("drink", 10), ("service", 80)), FULL, FULL, 2, self.policy.LEFT_TOP),
         ):
             cards = self.offers(*offers)
-            available = frozenset(set(range(9)) - used)
+            available = frozenset(self.policy.STAFF) - used
             choices = self.Board(turn, "cards", cards, (before,) * 9)
             preview = self.Board(turn, "preview", cards, (after,) * 9, chosen)
             skills = self.Board(turn, "skills", cards, (after,) * 9, chosen, available=available)
             selected = self.Board(turn, "skills", cards, (after,) * 9, chosen,
-                                  available=available, selected_skill=staff)
+                                  available=available, selected_skill=position)
             for frame, expect in (
                 (choices, (104 + chosen * 100, 624)), (preview, (1184, 644)),
-                (skills, (224 + staff * 50, 104)), (selected, (1184, 644)),
+                (skills, (224 + position * 50, 104)), (selected, (1184, 644)),
             ):
                 scenes.append((frame, expect))
-            used.add(staff)
+            used.add(position)
         receipt = object()
         pending = iter([scenes[0], *scenes, (receipt, None)])
         frame, expected = next(pending)
@@ -294,10 +295,7 @@ class TestTavernFlow(unittest.TestCase):
         self.assertTrue(ui.submitted)
         restart.assert_not_called()
         finish.assert_called_once_with(ui)
-        self.assertEqual(ui.report.call_args_list, [
-            call("第4轮第三排技能已用完，改用可用的加分技能"),
-            call("第5轮第三排技能已用完，改用可用的加分技能"),
-        ])
+        ui.report.assert_not_called()
 
     def test_missing_fourth_round_buffs_restart_before_playing_and_stop_at_three(self):
         cards = self.offers(("food", 5), ("drink", 10), ("service", 80))
@@ -326,23 +324,27 @@ class TestTavernFlow(unittest.TestCase):
         actions.finish.assert_called_once_with(ui)
         self.assertIn(call("酒馆已重开3次，第4轮仍有角色缺少增益，本次继续完成营业"), ui.report.call_args_list)
 
-    def test_incomplete_round_three_plays_five_percent_then_uses_the_live_buffs_for_skill(self):
+    def test_rounds_two_and_three_choose_skills_from_live_buffs_after_five_percent(self):
         partial = (FULL,) * 8 + (MISSING_FOOD,)
         complete = (FULL,) * 9
-        available = frozenset({7, 8})
+        available = frozenset({self.policy.RIGHT_TOP, self.policy.CENTER_MIDDLE, self.policy.CENTER_BOTTOM})
+        outcomes = (
+            ("food", complete, self.policy.RIGHT_TOP),
+            ("drink", partial, self.policy.CENTER_BOTTOM),
+        )
 
-        for category, after, staff in (("food", complete, 8), ("drink", partial, 7)):
-            with self.subTest(category=category):
+        for turn, (category, after, position) in product((2, 3), outcomes):
+            with self.subTest(turn=turn, category=category):
                 cards = self.offers(("food", 80), ("drink", 10), (category, 5))
-                choices = self.Board(3, "cards", cards, partial)
-                preview = self.Board(3, "preview", cards, after, 2)
-                skills = self.Board(3, "skills", cards, after, 2, available=available)
-                selected = self.Board(3, "skills", cards, after, 2, available=available, selected_skill=staff)
-                next_round = self.Board(4, "cards", cards, complete)
+                choices = self.Board(turn, "cards", cards, partial)
+                preview = self.Board(turn, "preview", cards, after, 2)
+                skills = self.Board(turn, "skills", cards, after, 2, available=available)
+                selected = self.Board(turn, "skills", cards, after, 2, available=available, selected_skill=position)
+                next_round = self.Board(turn + 1, "cards", cards, complete)
                 frames = iter((preview, skills, selected, next_round))
                 frame, clock = choices, 0
                 taps = []
-                expected_taps = [(304, 624), (1184, 644), (224 + staff * 50, 104), (1184, 644)]
+                expected_taps = [(304, 624), (1184, 644), (224 + position * 50, 104), (1184, 644)]
 
                 def advance(seconds):
                     nonlocal clock
@@ -356,6 +358,7 @@ class TestTavernFlow(unittest.TestCase):
 
                 ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=click))
                 ui.close_overlays = lambda _frame: False
+                ui.report = Mock()
                 with (
                     patch.multiple(self.common, monotonic=lambda: clock, sleep=advance),
                     patch.multiple(self.tavern, read_board=lambda ui, frame: frame,
@@ -370,6 +373,7 @@ class TestTavernFlow(unittest.TestCase):
                     self.assertIs(self.tavern._pick_skill(ui, skills, 5), next_round)
 
                 self.assertEqual(taps, expected_taps)
+                ui.report.assert_not_called()
 
 
 if __name__ == "__main__":
