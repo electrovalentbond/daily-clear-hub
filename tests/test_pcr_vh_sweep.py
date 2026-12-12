@@ -39,7 +39,7 @@ class VeryHardSweepTests(unittest.TestCase):
     def setUp(self):
         self.ui = Mock()
         self.ui.read_region.side_effect = lambda screen, *_args, **_kwargs: screen
-        self.runner = SimpleNamespace(ui=self.ui, layout="map")
+        self.runner = SimpleNamespace(ui=self.ui, layout="map", log=Mock())
         self.hub = Frame(("活动关卡", 557, 202), ("讨伐证交换", 616, 334), ("首领挑战券", 750, 120))
         self.list = Frame(("活动关卡", 557, 202), ("讨伐证交换", 616, 334), ("首领挑战券", 750, 120),
                           ("高难", 739, 282), ("30张来挑战", 868, 282))
@@ -156,6 +156,49 @@ class VeryHardSweepTests(unittest.TestCase):
                          {"status": "complete", "swept": 1})
         self.assertEqual(self.clicks(), [(865, 236), "击败1只", "确认", "确认", "取消"])
 
+    def starlight_detail(self):
+        return Frame(("BOSS详情", 105, 45), ("高难", 236, 46), ("合计讨伐数3", 880, 44),
+                     ("纠葛的盆栽宝宝", 337, 250), ("券", 629, 334), ("击破1只", 756, 376),
+                     ("首领挑战券数量", 675, 427), ("取消", 666, 469))
+
+    def test_distinct_starlight_boss_sweeps_using_both_verified_ticket_differences(self):
+        self.runner.event = SimpleNamespace(extras={"event_id": 10175})
+        detail = self.starlight_detail()
+        self.serve([self.map, detail], [detail, self.preview, self.result, self.result, detail, self.map],
+                   [102, 72, 282724, 282723])
+        report = self.task.sweep_current_part(self.runner, part="后篇", require_daily_counter=True,
+                                              previous_boss="喧闹巨兔")
+        self.assertEqual(report, {"status": "complete", "swept": 1, "boss_name": "纠葛的盆栽宝宝"})
+        self.assertEqual(self.clicks(), [(865, 236), "击破1只", "确认", "确认", "取消"])
+        self.assertEqual([call.args[0] for call in self.runner.log.call_args_list], [
+            "复刻高难首领（后篇）：纠葛的盆栽宝宝，未读取到剩余讨伐数，「击破1只」可用",
+            "复刻高难首领（后篇）：预计消耗首领挑战券 30 张，扫荡券消耗 1 张，点击「击破1只」打开确认",
+        ])
+
+    def test_missing_daily_count_still_blocks_same_boss_unverified_part_or_unknown_event(self):
+        for event_id, part, previous_boss in ((10175, "后篇", "纠葛的盆栽宝宝"),
+                                              (10175, "前篇", "喧闹巨兔"),
+                                              (10500, "后篇", "喧闹巨兔")):
+            with self.subTest(event_id=event_id, part=part, previous_boss=previous_boss):
+                self.runner.event = SimpleNamespace(extras={"event_id": event_id})
+                detail = self.starlight_detail()
+                self.ui.click.reset_mock()
+                self.serve([self.map], [detail, detail, self.map], [])
+                report = self.task.sweep_current_part(self.runner, part=part, require_daily_counter=True,
+                                                      previous_boss=previous_boss)
+                self.assertEqual(report["status"], "unavailable")
+                self.assertEqual(self.clicks(), [(865, 236), "取消"])
+
+    def test_distinct_starlight_boss_does_not_sweep_with_an_unexpected_skip_ticket_spend(self):
+        self.runner.event = SimpleNamespace(extras={"event_id": 10175})
+        detail = self.starlight_detail()
+        self.serve([self.map], [detail], [102, 72, 282724, 282722])
+        report = self.task.sweep_current_part(self.runner, part="后篇", require_daily_counter=True,
+                                              previous_boss="喧闹巨兔")
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("1 张扫荡券", report["reason"])
+        self.assertEqual(self.clicks(), [(865, 236)])
+
     def test_rescans_the_boss_and_uses_focused_ocr_for_the_counter_and_button(self):
         loading = Frame(("BOSS详情", 120, 45), ("高难", 255, 45), ("取消", 666, 462))
         ready = Frame(("BOSS详情", 120, 45), ("高难", 255, 45),
@@ -185,11 +228,13 @@ class VeryHardSweepTests(unittest.TestCase):
 
         self.run_in_parts.side_effect = run_both
         with patch.object(self.task, "sweep_current_part", side_effect=[
-            {"status": "complete", "swept": 1}, {"status": "unavailable", "reason": "首领今日无可用扫荡"},
+            {"status": "complete", "swept": 1, "boss_name": "纠葛的盆栽宝宝"},
+            {"status": "unavailable", "reason": "首领今日无可用扫荡"},
         ]) as sweep:
             report = self.task.run()
         self.assertEqual([call.kwargs for call in sweep.call_args_list],
-                         [{"require_daily_counter": False}, {"require_daily_counter": True}])
+                         [{"part": "后篇", "require_daily_counter": False, "previous_boss": None},
+                          {"part": "前篇", "require_daily_counter": True, "previous_boss": "纠葛的盆栽宝宝"}])
         self.assertEqual(report["swept"], 1)
         self.assertEqual(report["parts"]["前篇"]["status"], "unavailable")
 

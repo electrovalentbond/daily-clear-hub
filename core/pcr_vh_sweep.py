@@ -10,7 +10,7 @@ from core.pcr_revival_sweep import MapHardSweep, enter_active_revival
 
 
 VH = r"高难(?:度)?|非常困难|(?i:VERYHARD)"
-SWEEP_ONE = r"(?:击败|讨伐|扫荡)[1一](?:只|次)|使用[1一]张(?:扫荡券)?"
+SWEEP_ONE = r"(?:击败|击破|讨伐|扫荡)[1一](?:只|次)|使用[1一]张(?:扫荡券)?"
 SWEEP_CONFIRMATION = r"扫荡券确认|扫荡确认"
 SWEEP_RESULT = r"扫荡结果|扫荡券使用结果|扫荡完成"
 # The legacy CN client spends 30 boss tickets for one Very Hard sweep.
@@ -23,10 +23,17 @@ TICKET_AFTER = (884, 412, 928, 439)
 SWEEP_TICKETS = (795, 318, 855, 345)
 TICKET_LABEL = r"首领挑战券(?:数量|持有数)?|(?i:BOSS)券(?:数量|持有数)?"
 TICKET_ROW = (580, 393, 815, 459)
+SWEEP_TICKET_LABEL = r"券|扫荡券(?:数量|持有数)?"
+SWEEP_TICKET_ROW = (580, 312, 745, 350)
 DAILY_COUNTER = (600, 15, 950, 494)
 DAILY_COUNTER_CROPS = ((596, 380, 950, 442), (619, 18, 950, 113))
 SWEEP_CONTROL = (672, 320, 875, 415)
 SWEEP_CONTROL_CROP = (698, 343, 850, 400)
+# The CN 202611302102 master data gives the two bosses separate daily limits
+# in hatsune_boss (1017403 / 1017503), even though hatsune_item uses shared tickets.
+STARLIGHT_REVIVAL_IDS = frozenset({10174, 10175})
+STARLIGHT_BOSSES = {"前篇": "喧闹巨兔", "后篇": "纠葛的盆栽宝宝"}
+BOSS_NAME = (250, 230, 470, 270)
 
 
 def high_confidence(screen, pattern, region):
@@ -73,29 +80,66 @@ def sweep_button(ui, screen, remaining):
     return button
 
 
-def ticket_balance_regions(screen, y):
-    left, right = (TICKET_BEFORE[0], TICKET_BEFORE[2]), (TICKET_AFTER[0], TICKET_AFTER[2])
+def ticket_balance_regions(screen, y, *, sweep_tickets=False):
+    if sweep_tickets:
+        left, right = (749, 832), (851, 922)
+        search_x, start_x = 826, 749
+    else:
+        left, right = (TICKET_BEFORE[0], TICKET_BEFORE[2]), (TICKET_AFTER[0], TICKET_AFTER[2])
+        search_x, start_x = 845, 800
     image = getattr(screen, "image", None)
     if image is not None:
         # The orange arrow moves with the layout. Split at its edges so neither
         # crop cuts off a digit or includes text from the other balance.
-        x = 845
-        blue, green, red = image[y - 10:y + 11, x:920].astype("int16").transpose(2, 0, 1)
+        blue, green, red = image[y - 10:y + 11, search_x:920].astype("int16").transpose(2, 0, 1)
         orange = (red >= 190) & (green >= 70) & (green <= 207) & (red - green >= 40) & (green - blue >= 28)
         columns = (orange.sum(axis=0) >= 2).nonzero()[0]
         if 3 <= len(columns) <= 18 and columns[-1] - columns[0] < 18:
-            left = (800, x + int(columns[0]) - 2)
-            right = (x + int(columns[-1]) + 2, 950)
+            left = (start_x, search_x + int(columns[0]) - 2)
+            right = (search_x + int(columns[-1]) + 2, 922 if sweep_tickets else 950)
     return ((left[0], y - 13, left[1], y + 14), (right[0], y - 13, right[1], y + 14))
 
 
+def balance_pair(ui, screen, regions):
+    before_roi, after_roi = regions
+    before, after = (ui.number(ui.read_region(screen, roi, classify=False), roi) for roi in regions)
+    if after is None and after_roi[0] < 910 < after_roi[2]:
+        # An emulator key hint can cover the right edge of the balance row.
+        x1, y1, _, y2 = after_roi
+        inner = (x1, y1 + 3, 920, y2 - 3)
+        after = ui.number(ui.read_region(screen, inner, classify=False), inner)
+    return before, after
+
+
 def sweep_preview(ui, screen, ticket_label=None):
-    """Verify ticket counts for a single submission from the legacy boss panel."""
+    """Read the current and projected ticket counts from the boss panel."""
     # The full-frame recognizer can merge balances on both sides of the arrow
     # into a single high-confidence string such as 5525 for 55 → 25.
-    before, after = ticket_balance_regions(screen, ticket_label.center[1]) if ticket_label else (TICKET_BEFORE, TICKET_AFTER)
-    return tuple(ui.number(ui.read_region(screen, region, classify=False), region)
-                 for region in (before, after, SWEEP_TICKETS))
+    regions = ticket_balance_regions(screen, ticket_label.center[1]) if ticket_label else (TICKET_BEFORE, TICKET_AFTER)
+    before, after = balance_pair(ui, screen, regions)
+    sweep_label = high_confidence(screen, SWEEP_TICKET_LABEL, SWEEP_TICKET_ROW)
+    if sweep_label is None:
+        view = ui.read_region(screen, SWEEP_TICKET_ROW, classify=False)
+        sweep_label = high_confidence(view, SWEEP_TICKET_LABEL, SWEEP_TICKET_ROW)
+    if sweep_label is not None:
+        regions = ticket_balance_regions(screen, sweep_label.center[1], sweep_tickets=True)
+        sweep_before, sweep_after = balance_pair(ui, screen, regions)
+    else:
+        sweep_before = ui.number(ui.read_region(screen, SWEEP_TICKETS, classify=False), SWEEP_TICKETS)
+        sweep_after = None
+    return before, after, sweep_before, sweep_after
+
+
+def verified_split_boss(runner, screen, part):
+    event_id = getattr(getattr(runner, "event", None), "extras", {}).get("event_id")
+    name = STARLIGHT_BOSSES.get(part) if event_id in STARLIGHT_REVIVAL_IDS else None
+    if name is None:
+        return None
+    pattern = name + r"(?:等级[.:：]?90)?"
+    if high_confidence(screen, pattern, BOSS_NAME):
+        return name
+    view = runner.ui.read_region(screen, BOSS_NAME, classify=False)
+    return name if high_confidence(view, pattern, BOSS_NAME) else None
 
 
 def confirmation(screen):
@@ -205,9 +249,11 @@ class SweepVeryHardBoss(BaseTask):
 
         from core.pcr_revival_sweep import run_in_revival_parts
 
-        def sweep_part(_part, previous):
+        def sweep_part(part, previous):
+            earlier = next((report for report in previous.values() if report.get("swept")), None)
             return self.sweep_current_part(
-                runner, require_daily_counter=any(report.get("swept") for report in previous.values()),
+                runner, part=part, require_daily_counter=earlier is not None,
+                previous_boss=earlier.get("boss_name") if earlier else None,
             )
 
         reports = run_in_revival_parts(runner, sweep_part)
@@ -224,31 +270,45 @@ class SweepVeryHardBoss(BaseTask):
         reason = "；".join(f"{part} {report['reason']}" for part, report in reports.items() if report.get("reason"))
         return {"status": "unavailable", "reason": reason, "parts": reports}
 
-    def sweep_current_part(self, runner, *, require_daily_counter=False):
+    def sweep_current_part(self, runner, *, part=None, require_daily_counter=False, previous_boss=None):
         ui = runner.ui
         if runner.layout != "map":
             return {"status": "unavailable", "reason": "当前活动不是带首领挑战券的旧版复刻地图"}
 
         self.report_progress("核对高难首领扫荡条件")
         submitted = False
+        prefix = f"复刻高难首领（{part or '当前活动'}）："
         try:
             screen = self.open_vh(runner)
             if screen is None:
                 return {"status": "unavailable", "reason": "当前复刻页面未发现高难首领"}
+            button = None
             for attempt in range(2):
                 remaining = remaining_today(screen, ui)
+                boss_name = verified_split_boss(runner, screen, part)
                 if remaining == 0:
                     break
+                different_boss = (boss_name is not None and previous_boss in STARLIGHT_BOSSES.values()
+                                  and boss_name != previous_boss)
+                daily_verified = not require_daily_counter or remaining == 1 or different_boss
                 button = sweep_button(ui, screen, remaining)
-                if (button is not None and screen.blue_button(button)
-                        and (not require_daily_counter or remaining == 1)):
+                if button is not None and screen.blue_button(button) and daily_verified:
                     break
                 if attempt == 0:
                     screen = self.wait_detail(ui)
+            counter = "未读取到剩余讨伐数" if remaining is None else f"剩余讨伐数 {remaining}/1"
+            identity = boss_name or "详情"
+            if remaining == 0:
+                runner.log(f"{prefix}{identity}，{counter}")
+            elif button is not None:
+                control = "可用" if screen.blue_button(button) else "不可用"
+                runner.log(f"{prefix}{identity}，{counter}，「{normalized(button.text)}」{control}")
+            else:
+                runner.log(f"{prefix}{identity}，{counter}，未识别到单次扫荡按钮")
             if remaining == 0:
                 close_detail(ui, screen)
                 return {"status": "already_complete"}
-            if require_daily_counter and remaining != 1:
+            if (boss_name is not None and boss_name == previous_boss) or not daily_verified:
                 close_detail(ui, screen)
                 return {"status": "unavailable", "reason": "已有一篇完成高难首领扫荡，另一篇的独立剩余次数无法核实"}
             if button is None:
@@ -262,20 +322,25 @@ class SweepVeryHardBoss(BaseTask):
                 ticket_label = high_confidence(ui.read_region(screen, TICKET_ROW, classify=False), TICKET_LABEL, TICKET_ROW)
             if ticket_label is None:
                 raise EventUIError("未核实首领挑战券余额行")
-            before, after, tickets = sweep_preview(ui, screen, ticket_label)
+            before, after, tickets, sweep_after = sweep_preview(ui, screen, ticket_label)
             if (before is not None and before < BOSS_TICKET_COST) or tickets == 0:
                 close_detail(ui, screen)
                 return {"status": "unavailable", "reason": "现有首领挑战券或扫荡券不足"}
             if before is None or after is None or tickets is None or before - after != BOSS_TICKET_COST:
                 raise EventUIError("无法核对高难首领一次扫荡所需的 30 张挑战券及扫荡券余额")
+            observed_spend = sweep_after is not None and tickets - sweep_after == 1
+            if (sweep_after is not None or different_boss or normalized(button.text).startswith("击破")) and not observed_spend:
+                raise EventUIError("无法确认高难首领一次扫荡消耗 1 张扫荡券")
             ui.save("vh_sweep_plan", screen)
+            sweep_cost = "扫荡券消耗 1 张" if observed_spend else f"扫荡券余额 {tickets} 张"
+            runner.log(f"{prefix}预计消耗首领挑战券 {BOSS_TICKET_COST} 张，{sweep_cost}，点击「{normalized(button.text)}」打开确认")
             ui.click(button)
             preview = ui.wait(confirmation, "核对高难首领扫荡确认", timeout=12)
             confirm = high_confidence(preview, r"确认|确定|OK", (495, 314, 708, 436))
             cancel = high_confidence(preview, r"取消", (260, 314, 477, 436))
             if not cancel or not confirm or not preview.blue_button(confirm):
                 raise EventUIError("扫荡确认按钮未核实，未提交扫荡")
-            if preview.find(r"宝石|回复次数|恢复次数|购买|(?:扫荡|击败)(?:[2-9]|\d{2,})[次只]|(?:[2-9]|\d{2,})次扫荡",
+            if preview.find(r"宝石|回复次数|恢复次数|购买|(?:扫荡|击败|击破)(?:[2-9]|\d{2,})[次只]|(?:[2-9]|\d{2,})次扫荡",
                             (240, 140, 720, 440)):
                 ui.click(cancel)
                 raise EventUIError("确认内容超出一次高难扫荡范围，已取消")
@@ -283,7 +348,10 @@ class SweepVeryHardBoss(BaseTask):
             submitted = True
             ui.click(confirm)
             self.settle(ui)
-            return {"status": "complete", "swept": 1}
+            report = {"status": "complete", "swept": 1}
+            if boss_name is not None:
+                report["boss_name"] = boss_name
+            return report
         except EventUIError as error:
             ui.save("vh_sweep_blocked")
             report = {"status": "blocked", "reason": str(error)}

@@ -35,8 +35,12 @@ class AutoMasRevivalEventOnce(RevivalEventOnce):
             self.report_progress(f"复刻{part} · 困难关卡扫荡")
             hard = sweep_map_part(self)
             self.report_progress(f"复刻{part} · 非常困难首领扫荡")
-            swept = any(report["parts"]["高难"].get("swept") for report in previous.values())
-            boss = vh.sweep_current_part(self, require_daily_counter=swept)
+            earlier = next((report["parts"]["高难"] for report in previous.values()
+                            if report["parts"]["高难"].get("swept")), None)
+            boss = vh.sweep_current_part(
+                self, part=part, require_daily_counter=earlier is not None,
+                previous_boss=earlier.get("boss_name") if earlier else None,
+            )
             outcome = boss.get("reason") or {
                 "already_complete": "当日剩余讨伐数为 0/1",
                 "complete": "已核实扫荡 1 只",

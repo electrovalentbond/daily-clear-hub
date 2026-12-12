@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import partial
 from os import SEEK_END
 from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory, TemporaryFile
+from threading import Event, Thread
 from typing import BinaryIO
 
 import yaml
@@ -23,6 +25,7 @@ UNVERIFIED_INDIVIDUAL_TASKS = frozenset({
     "adventure_daily", "quick_clean", "shop_buy",
 })
 URL_CREDENTIALS = re.compile(r"(://)[^\s/\\@]+@")
+SWEEP_LOG_PREFIXES = ("[剧情活动] 复刻批量扫荡：", "[剧情活动] 复刻高难首领（")
 
 
 def _python_path(game: GameConfig) -> Path:
@@ -128,6 +131,39 @@ def _log_stderr(stream: BinaryIO, log: Callable[[str], None]) -> None:
         log(f"pcr-script 错误：{message[:400]}")
 
 
+@contextmanager
+def _watch_sweep_progress(stream: BinaryIO, log: Callable[[str], None]) -> Iterator[None]:
+    finished = Event()
+
+    def relay() -> None:
+        pending = b""
+        while True:
+            # Check completion before reading once more to catch the last
+            # lines even if the process exits just after we reached EOF.
+            drain = finished.is_set()
+            chunk = stream.read(8192)
+            if not chunk and not drain:
+                finished.wait(.1)
+                continue
+            lines = (pending + chunk).split(b"\n")
+            pending = lines.pop() if chunk else b""
+            for raw in lines:
+                line = raw.rstrip(b"\r").decode("utf-8", errors="replace")
+                if line.startswith(SWEEP_LOG_PREFIXES):
+                    message = URL_CREDENTIALS.sub(r"\1<已隐藏>@", line)
+                    log(f"pcr-script 输出：{message[:400]}")
+            if not chunk:
+                return
+
+    reader = Thread(target=relay, name="pcr-sweep-progress")
+    reader.start()
+    try:
+        yield
+    finally:
+        finished.set()
+        reader.join()
+
+
 def _run_cli(
     game: GameConfig,
     run_command: Callable[..., int],
@@ -141,34 +177,34 @@ def _run_cli(
         str(_python_path(game)), "-X", "utf8", "-u", script,
         "--config", str(config_path),
     ]
-    with TemporaryFile() as output, TemporaryFile() as errors:
-        try:
-            code = run_command(command, game.path("project_dir"), game.timeout, stdout=output, stderr=errors)
-        except (OSError, RunAborted, subprocess.TimeoutExpired):
-            _log_stderr(errors, log)
-            raise
-        output.seek(0)
-        stdout = output.read().decode("utf-8", errors="replace")
+    with TemporaryDirectory(prefix="daily-clear-pcr-output-", ignore_cleanup_errors=True) as directory:
+        path = Path(directory) / "stdout.log"
+        # Use separate handles so reading progress never moves the child's write position.
+        with path.open("wb", buffering=0) as output, path.open("rb") as reader, TemporaryFile() as errors:
+            try:
+                with _watch_sweep_progress(reader, log):
+                    code = run_command(command, game.path("project_dir"), game.timeout, stdout=output, stderr=errors)
+            except (OSError, RunAborted, subprocess.TimeoutExpired):
+                _log_stderr(errors, log)
+                raise
+            reader.seek(0)
+            stdout = reader.read().decode("utf-8", errors="replace")
 
-        # 日志在前，命令行约定最后输出一个带业务状态的 JSON 对象。
-        json_start = stdout.rfind("\n{") + 1
-        try:
-            report = json.loads(stdout[json_start:])
-        except json.JSONDecodeError:
-            report = None
-        if not isinstance(report, dict):
-            lines = [line for line in stdout.splitlines() if line.strip()]
-            for line in lines[-8:]:
-                log(f"pcr-script 输出：{line[:400]}")
-            _log_stderr(errors, log)
-            raise ValueError(f"pcr-script 未返回最终 JSON 报告（退出码 {code}）；请查看上游 cache/daily/runs")
-        if code:
-            _log_stderr(errors, log)
-
-    sweep_prefixes = ("[剧情活动] 复刻批量扫荡：", "[剧情活动] 复刻高难首领（")
-    sweep_messages = [line for line in stdout[:json_start].splitlines() if line.startswith(sweep_prefixes)]
-    for line in sweep_messages[-8:]:
-        log(f"pcr-script 输出：{line[:400]}")
+            # 日志在前，命令行约定最后输出一个带业务状态的 JSON 对象。
+            json_start = stdout.rfind("\n{") + 1
+            try:
+                report = json.loads(stdout[json_start:])
+            except json.JSONDecodeError:
+                report = None
+            if not isinstance(report, dict):
+                lines = [line for line in stdout.splitlines() if line.strip()]
+                for line in lines[-8:]:
+                    if not line.startswith(SWEEP_LOG_PREFIXES):
+                        log(f"pcr-script 输出：{line[:400]}")
+                _log_stderr(errors, log)
+                raise ValueError(f"pcr-script 未返回最终 JSON 报告（退出码 {code}）；请查看上游 cache/daily/runs")
+            if code:
+                _log_stderr(errors, log)
 
     tasks = report.get("tasks")
     valid_tasks = isinstance(tasks, list) and bool(tasks) and all(

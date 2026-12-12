@@ -10,6 +10,7 @@ from dataclasses import replace
 from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -93,13 +94,17 @@ class TestPCRBackend(unittest.TestCase):
 
     def test_timeout_propagates(self):
         def run_command(command, cwd, timeout, *, stdout, stderr):
+            stdout.write("[剧情活动] 复刻批量扫荡：正在核对困难关卡\n".encode("utf-8"))
             stderr.write("等待前置数据下载\n".encode("utf-8"))
             raise subprocess.TimeoutExpired(command, timeout)
 
         messages = []
         with self.assertRaises(subprocess.TimeoutExpired):
             run_pcr(self.game, run_command, log=messages.append)
-        self.assertEqual(messages, ["pcr-script 错误：等待前置数据下载"])
+        self.assertEqual(messages, [
+            "pcr-script 输出：[剧情活动] 复刻批量扫荡：正在核对困难关卡",
+            "pcr-script 错误：等待前置数据下载",
+        ])
 
     def test_failed_task_shows_upstream_reason(self):
         with redirect_stdout(io.StringIO()) as output, self.assertRaises(ValueError):
@@ -134,9 +139,29 @@ class TestPCRBackend(unittest.TestCase):
         diagnostic = "[剧情活动] 复刻批量扫荡：列表只核实到 3/5 个困难关卡的剩余次数，改为逐关扫荡"
         boss = "[剧情活动] 复刻高难首领（前篇）：高难首领详情未识别到单次扫荡按钮"
         run_pcr(self.game, self.runner(extra_output=f"{diagnostic}\r\n{boss}\r\n"), log=messages.append)
-        self.assertIn(f"pcr-script 输出：{diagnostic}", messages)
-        self.assertIn(f"pcr-script 输出：{boss}", messages)
+        self.assertEqual(messages.count(f"pcr-script 输出：{diagnostic}"), 1)
+        self.assertEqual(messages.count(f"pcr-script 输出：{boss}"), 1)
         self.assertIn("  schedule  complete", messages)
+
+    def test_sweep_progress_arrives_before_the_script_finishes(self):
+        arrived = Event()
+        messages = []
+        diagnostic = "[剧情活动] 复刻批量扫荡：打开确认页"
+
+        def log(message):
+            messages.append(message)
+            if message == f"pcr-script 输出：{diagnostic}":
+                arrived.set()
+
+        def run_command(command, cwd, timeout, *, stdout, stderr):
+            line = (diagnostic + "\r\n").encode("utf-8")
+            stdout.write(line[:3])
+            stdout.write(line[3:])
+            self.assertTrue(arrived.wait(2))
+            return self.runner()(command, cwd, timeout, stdout=stdout, stderr=stderr)
+
+        run_pcr(self.game, run_command, log=log)
+        self.assertEqual(messages, [f"pcr-script 输出：{diagnostic}", "  schedule  complete"])
 
     def test_individual_rejects_multiple_tasks_before_launch(self):
         run_command = Mock()

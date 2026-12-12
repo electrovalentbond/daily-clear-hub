@@ -307,7 +307,35 @@ class PCRRevivalSweepTest(unittest.TestCase):
 
     def test_same_themed_title_with_normal_badge_is_rejected_in_the_preview(self):
         preview = Frame(("缪斯镇1-1", 165, 140), ("普通", 225, 164))
-        self.assertEqual(self.sweep.bulk_preview_rows(preview, {"缪斯镇1-1": "1-1"}), {})
+        self.assertIsNone(self.sweep.bulk_preview_rows(preview, {"缪斯镇1-1": "1-1"}))
+
+    def test_selected_footer_allows_preview_if_a_checked_row_is_clipped(self):
+        preview = Frame(("一键扫荡确认", 470, 45), ("挑战", 590, 482), ("132", 245, 358),
+                        *[(f"活动关卡H-{i}", 160, 100 + (i - 1) * 50) for i in range(1, 6)],
+                        *[("3", 860, 115 + (i - 1) * 50) for i in range(1, 6)])
+        selector = Frame(("关卡一览", 481, 42), ("解除所有勾选", 851, 112),
+                         ("体力", 66, 403), ("549", 311, 401), ("417", 421, 402),
+                         ("券", 72, 432), ("282724", 300, 431), ("282709", 406, 430),
+                         ("3", 807, 413), ("一键扫荡", 811, 478))
+        counts = {f"1-{i}": (f"活动关卡H-{i}", 3) for i in range(1, 6)}
+        self.bulk_setup(preview)
+        self.flow.bulk_list.return_value = selector
+        self.flow.bulk_counts = Mock(side_effect=[counts, {key: value for key, value in counts.items() if key != "1-2"}])
+        expected = dict.fromkeys(counts, 3)
+        self.assertEqual(self.flow.bulk_footer_cost(selector), (132, 15))
+        self.assertEqual(self.flow.try_bulk(), expected)
+        self.flow.settle_bulk.assert_called_once_with(expected)
+        self.assertEqual(self.ui.click.call_args_list[-2:], [call(selector.items[-1]), call(preview.items[1])])
+
+    def test_confirmation_reads_another_page_only_with_verified_selector_totals(self):
+        first = Frame(("一键扫荡确认", 480, 40), ("活动关卡H-1", 160, 145), ("3", 861, 170))
+        second = Frame(("一键扫荡确认", 480, 40), ("活动关卡H-2", 160, 145), ("3", 861, 170))
+        self.ui.wait.return_value = second
+        plan = {"1-1": 3, "1-2": 3}
+        self.assertEqual(self.flow.bulk_confirmation_counts(first, plan, {}, can_scroll=False), (first, {"1-1": 3}))
+        self.ui.swipe.assert_not_called()
+        self.assertEqual(self.flow.bulk_confirmation_counts(first, plan, {}, can_scroll=True), (second, plan))
+        self.ui.swipe.assert_called_once()
 
     def test_a_themed_row_without_hard_or_a_labelled_daily_limit_is_not_selected(self):
         list_frame = Frame(("缪斯镇1-1", 165, 145), ("1/3", 467, 172))
