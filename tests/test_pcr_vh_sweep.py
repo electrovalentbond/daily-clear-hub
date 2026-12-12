@@ -101,6 +101,15 @@ class VeryHardSweepTests(unittest.TestCase):
         self.assertEqual(self.clicks(), [(865, 236), "击败1只", "确认", "确认", "取消"])
         self.ui.swipe.assert_not_called()
 
+    def test_map_targets_vh_sprite_above_its_appearance_ribbon(self):
+        self.map.items += [
+            SimpleNamespace(text="第12只出现！", center=(335, 236), score=.99),
+            SimpleNamespace(text="第4只出现！", center=(858, 244), score=.99),
+        ]
+        self.serve([self.map], [self.detail], [])
+        self.assertIs(self.task.open_vh(self.runner), self.detail)
+        self.assertEqual(self.clicks(), [(865, 189)])
+
     def test_map_node_stops_when_detail_is_not_vh(self):
         wrong = Frame(("BOSS详情", 120, 45), ("困难", 255, 45), ("击败1只", 755, 372))
         self.ui.read_region.return_value = wrong
@@ -122,6 +131,14 @@ class VeryHardSweepTests(unittest.TestCase):
         self.assertEqual(report["status"], "unavailable")
         self.assertIn("独立剩余次数无法核实", report["reason"])
         self.assertEqual(self.clicks(), [(865, 236), "取消"])
+
+    def test_second_part_recognizes_a_verified_exhausted_daily_attempt(self):
+        self.detail.items.append(SimpleNamespace(text="剩余挑战次数0/1", center=(809, 62), score=.99))
+        self.serve([self.map], [self.detail, self.map], [])
+        report = self.task.sweep_current_part(self.runner, require_daily_counter=True)
+        self.assertEqual(report, {"status": "already_complete"})
+        self.assertEqual(self.clicks(), [(865, 236), "取消"])
+        self.ui.number.assert_not_called()
 
     def test_split_task_requests_extra_counter_after_a_successful_sweep(self):
         def run_both(_runner, action):

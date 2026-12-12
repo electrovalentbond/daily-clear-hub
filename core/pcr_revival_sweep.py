@@ -34,6 +34,17 @@ CONFIRM_BUTTON = (480, 334, 730, 407)
 UNSAFE_PROMPT = r"购买体力|体力回[复復]|体力恢复|恢复挑战次数|剩余挑战次数恢复|消耗宝石|扫荡券不足"
 LOCKED_SWEEP = r"未达(?:成|到)\s*3星|(?:3|三)星(?:评价)?通关后|(?:3|三)星(?:评价)?通关才|(?:3|三)星(?:评价)?通关可"
 LOCKED_STAGE = r"关卡尚未解锁|关卡未解锁|关卡尚未开放|通关(?:前|上一)(?:一?个)?关卡后"
+HARD_MAP_STAGES = frozenset(f"1-{number}" for number in range(1, 6))
+MAX_HARD_STAMINA = 20
+BULK_ENTRANCE = (875, 110, 955, 177)
+BULK_TITLE = (265, 0, 705, 80)
+BULK_CANCEL = (435, 440, 715, 529)
+BULK_ACTION = (695, 440, 930, 529)
+BULK_CLEAR = (730, 75, 935, 142)
+BULK_LIST = "关卡一览"
+BULK_PREVIEW = r"一?键扫荡确认"
+BULK_HARD_ROW = r"(?:[\u3400-\u9fff]{0,24}H(?:ARD)?-?(?:1-)?|困难(?:关卡)?1-)([1-5])"
+BULK_STAGE_ROW = r"[\u3400-\u9fff]{0,24}(?:(?:N(?:ORMAL)?|V?H(?:ARD)?)-?\d+(?:-\d+)?|\d+-\d+)"
 
 
 def enter_active_revival(robot):
@@ -99,7 +110,7 @@ def summarize_revival_parts(parts):
 
 
 def stage_title(screen, name):
-    return screen.find(rf"(?:活动关卡|关卡)?{re.escape(name)}(?:\D.*)?", DETAIL_TITLE, exact=True)
+    return screen.find(rf"[\u3400-\u9fff]{{0,24}}{re.escape(name)}(?:[^\d-].*)?", DETAIL_TITLE, exact=True)
 
 
 def map_stage_label(ui, screen, name, *, enlarged=None):
@@ -147,6 +158,21 @@ def sweep_count(screen):
     return None, None
 
 
+def bulk_rows(screen, *, confirmation=False):
+    region = (35, 90, 410, 355) if confirmation else (35, 135, 410, 390)
+    rows = {}
+    pattern = BULK_STAGE_ROW if confirmation else BULK_HARD_ROW
+    for item in screen.all(rf"^{pattern}$", region):
+        match = re.fullmatch(BULK_HARD_ROW, normalized(item.text))
+        if not match:
+            return {}
+        stage = f"1-{match[1]}"
+        if stage in rows:
+            return {}
+        rows[stage] = item
+    return rows
+
+
 class MapHardSweep:
     def __init__(self, runner):
         self.runner = runner
@@ -176,6 +202,143 @@ class MapHardSweep:
             "确认复刻困难地图",
             timeout=12,
         )
+
+    def bulk_list(self):
+        return self.ui.wait(lambda frame: frame.find(BULK_LIST, BULK_TITLE, exact=True)
+                            and frame.find("一键扫荡", BULK_ACTION, exact=True), "复刻困难扫荡列表", timeout=8)
+
+    def click_bulk_entry(self, screen):
+        button = screen.find("扫荡", BULK_ENTRANCE, exact=True)
+        if button is None:
+            return False
+        x, y = button.center
+        self.ui.click((x, y - 11))
+        return True
+
+    def leave_bulk(self, reason=None):
+        self.ui.expect_click("取消", BULK_CANCEL, exact=True)
+        self.open_hard()
+        if reason:
+            self.runner.log(f"{reason}，改为逐关扫荡")
+
+    def bulk_counts(self, screen, wanted=HARD_MAP_STAGES, *, select=False):
+        # The selector can remember its old scroll position. Scan in both
+        # directions with overlapping views, selecting each known row once.
+        counts = {}
+        for direction in (-1, 1):
+            for _ in range(5):
+                self.runner.check_deadline()
+                for stage, row in bulk_rows(screen).items():
+                    if stage not in wanted or stage in counts:
+                        continue
+                    y = row.center[1]
+                    remaining = screen.find(r"[0-3]/3", (435, y, 495, min(y + 48, 390)), exact=True)
+                    if remaining is not None:
+                        counts[stage] = int(normalized(remaining.text)[0])
+                        if select:
+                            self.ui.click((851, y + 16), delay=.2)
+                if wanted == counts.keys():
+                    return counts
+                first, last = (350, 165) if direction < 0 else (165, 350)
+                self.ui.swipe((700, first), (700, last))
+                screen = self.bulk_list()
+        return counts
+
+    def try_bulk(self):
+        if not self.click_bulk_entry(self.open_hard()):
+            return None
+        try:
+            screen = self.bulk_list()
+        except EventUIError:
+            screen = self.ui.capture()
+            if screen.find(BULK_LIST, BULK_TITLE, exact=True):
+                return self.leave_bulk("未核实复刻批量扫荡控件")
+            if event_layout(screen) == "map" and self.on_hard_tab(screen):
+                return None
+            raise
+
+        remaining = self.bulk_counts(screen)
+        if remaining.keys() != HARD_MAP_STAGES:
+            return self.leave_bulk("复刻批量扫荡未读全五关剩余次数")
+        plan = {stage: count for stage, count in remaining.items() if count}
+        if not plan:
+            self.leave_bulk()
+            return remaining
+
+        screen = self.bulk_list()
+        clear = screen.find("解除所有勾选", BULK_CLEAR, exact=True)
+        if clear:
+            self.ui.click(clear)
+            screen = self.bulk_list()
+        elif not screen.find("全部勾选|勾选全部", BULK_CLEAR, exact=True):
+            return self.leave_bulk("无法确认复刻批量扫荡勾选状态")
+        if self.bulk_counts(screen, plan.keys(), select=True) != plan:
+            return self.leave_bulk("复刻批量扫荡列表次数发生变化")
+
+        target = max(plan.values())
+        for _ in range(4):
+            screen = self.bulk_list()
+            current = self.ui.number(screen, (775, 395, 840, 436))
+            if current == target:
+                break
+            if current is None or not 1 <= current <= 9:
+                return self.leave_bulk("无法确认复刻批量扫荡次数")
+            for _ in range(abs(current - target)):
+                self.ui.click((885 if current < target else 733, 413), delay=.1)
+        else:
+            return self.leave_bulk("复刻批量扫荡次数设置未生效")
+        button = screen.find("一键扫荡", BULK_ACTION, exact=True)
+        if not screen.blue_button(button) or screen.find("体力不足|扫荡券不足", (35, 440, 470, 505)):
+            return self.leave_bulk("当前资源或解锁条件不支持复刻批量扫荡")
+
+        self.ui.click(button)
+        screen = self.ui.wait(lambda frame: frame.find(BULK_PREVIEW, BULK_TITLE, exact=True),
+                              "复刻批量扫荡确认", timeout=8)
+        actual = {}
+        for stage, row in bulk_rows(screen, confirmation=True).items():
+            y = row.center[1]
+            actual[stage] = self.ui.number(screen, (830, y + 3, 925, y + 48))
+        total_stamina = self.ui.number(screen, (225, 340, 265, 375))
+        confirm = screen.find("挑战", BULK_CANCEL, exact=True)
+        if (actual != plan or total_stamina is None or not 0 < total_stamina <= MAX_HARD_STAMINA * sum(plan.values())
+                or not screen.blue_button(confirm)):
+            self.ui.save("revival_bulk_preview_unverified", screen)
+            self.ui.expect_click("取消", (160, 440, 715, 529), exact=True)
+            self.bulk_list()
+            return self.leave_bulk("复刻批量扫荡预览与困难计划不符")
+
+        self.ui.save("revival_bulk_confirm", screen)
+        self.ui.click(confirm)
+        self.settle_bulk(plan)
+        self.runner.log(f"复刻困难一键扫荡 {sum(plan.values())} 次")
+        return {stage: plan.get(stage, 0) for stage in remaining}
+
+    def settle_bulk(self, plan):
+        saw_receipt = False
+        for _ in range(40):
+            self.runner.check_deadline()
+            screen = self.ui.capture()
+            if screen.find(UNSAFE_PROMPT, (180, 80, 800, 460)):
+                self.ui.expect_click("取消|关闭", (200, 300, 800, 525), exact=True)
+                raise EventUIError("复刻批量扫荡遇到资源恢复提示")
+            if screen.find("扫荡结果|获得道具|扫荡完成|扫荡券使用结果", BULK_TITLE):
+                saw_receipt = True
+                button = screen.find("全部跳过|跳过|确认|确定|关闭|OK", (200, 300, 950, 535), exact=True)
+                if button:
+                    self.ui.click(button)
+            elif screen.find("限定商店|限时商店", (200, 115, 800, 320)):
+                self.ui.expect_click("取消|关闭", (200, 300, 800, 525), exact=True)
+            else:
+                if (saw_receipt and event_layout(screen) == "map" and self.on_hard_tab(screen)
+                        and self.click_bulk_entry(screen)):
+                    screen = self.bulk_list()
+                if (screen.find(BULK_LIST, BULK_TITLE, exact=True)
+                        and self.bulk_counts(screen, plan.keys()) == dict.fromkeys(plan, 0)):
+                    self.ui.save("revival_bulk_settled", screen)
+                    self.leave_bulk()
+                    return
+            time.sleep(.5)
+        raise EventUIError("复刻批量扫荡提交后未核实关卡次数，不再重复扫荡")
 
     def wait_stage_detail(self, name):
         detail = self.ui.wait(
@@ -248,6 +411,13 @@ class MapHardSweep:
             item = self.ui.read_region(screen, ATTEMPTS).find(pattern, ATTEMPTS, exact=True)
         return int(re.fullmatch(pattern, normalized(item.text))[1]) if item else None
 
+    def read_stamina(self, screen, roi):
+        value = self.ui.number(screen, roi)
+        if value is None:
+            # A recovery timer can spill into the full stamina region above the digits.
+            value = self.ui.number(screen, (roi[0], 400, roi[2], 429))
+        return value
+
     def sweep_stage(self, screen, name):
         if stage_title(screen, name) and screen.find(LOCKED_SWEEP, (550, 244, 948, 401)):
             return self.skip(name, "未达到扫荡解锁条件")
@@ -256,21 +426,21 @@ class MapHardSweep:
             raise EventUIError(f"无法核对复刻困难 {name} 的剩余次数")
         if remaining == 0:
             return 0
-        stock_label = screen.find(r"\d{1,3}(?:,\d{3})+", TICKETS, exact=True)
-        stock = int(normalized(stock_label.text).replace(",", "")) if stock_label else self.ui.number(screen, TICKETS)
-        stamina = self.ui.number(screen, STAMINA_BEFORE)
+        stock_label = screen.find(r"(?:\d+|\d{1,3}(?:,\d{3})+)张?", TICKETS, exact=True)
+        stock = int(normalized(stock_label.text).replace(",", "").removesuffix("张")) if stock_label else self.ui.number(screen, TICKETS)
+        stamina = self.read_stamina(screen, STAMINA_BEFORE)
         if stock is None or stamina is None:
             raise EventUIError(f"无法读取复刻困难 {name} 的体力或扫荡券")
-        if stock == 0 or stamina < 10 or screen.find("体力不足|扫荡券不足", (550, 244, 948, 440)):
+        if stock == 0 or stamina == 0 or screen.find("体力不足|扫荡券不足", (550, 244, 948, 440)):
             return self.skip(name, "现有体力或扫荡券不足")
         button, current = sweep_count(screen)
         if button is None:
             raise EventUIError(f"未核实复刻困难 {name} 的可用扫荡按钮")
-        after = self.ui.number(screen, STAMINA_AFTER)
+        after = self.read_stamina(screen, STAMINA_AFTER)
         if after is None:
             raise EventUIError(f"无法读取复刻困难 {name} 的体力预览")
         cost, remainder = divmod(stamina - after, current)
-        if remainder or cost not in (10, 20):
+        if remainder or not 0 < cost <= MAX_HARD_STAMINA:
             raise EventUIError(f"复刻困难 {name} 的体力预览与扫荡次数不符")
         target = min(remaining, stock, stamina // cost)
         if not target:
@@ -285,8 +455,8 @@ class MapHardSweep:
                 raise EventUIError(f"调整复刻困难 {name} 的扫荡次数后界面发生变化")
         else:
             raise EventUIError(f"无法调整复刻困难 {name} 的扫荡次数")
-        before = self.ui.number(screen, STAMINA_BEFORE)
-        after = self.ui.number(screen, STAMINA_AFTER)
+        before = self.read_stamina(screen, STAMINA_BEFORE)
+        after = self.read_stamina(screen, STAMINA_AFTER)
         if before is None or after is None or before - after != target * cost:
             raise EventUIError(f"复刻困难 {name} 的体力预览与扫荡次数不符")
         self.ui.save(f"revival_hard_{name}_plan", screen)
@@ -354,6 +524,9 @@ class MapHardSweep:
         raise EventUIError(f"未核实复刻困难 {name} 扫荡后的剩余次数")
 
     def run(self):
+        if (counts := self.try_bulk()) is not None:
+            self.runner.report["sweep_counts"] = counts
+            return any(counts.values())
         counts = {}
         self.runner.report["sweep_counts"] = counts
         for number in range(1, 6):

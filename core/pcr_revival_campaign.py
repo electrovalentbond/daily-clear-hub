@@ -1,4 +1,4 @@
-"""Use daily sweeps for a verified two-part revival in the combined activity task."""
+"""Use daily sweeps for map-style revivals in the combined activity task."""
 
 from pcrscript.run_session import atomic_json
 from pcrscript.tasks.task_revival_event import RevivalEventOnce
@@ -22,11 +22,11 @@ class AutoMasRevivalEventOnce(RevivalEventOnce):
         if event is None:
             return super().run()
         self.set_event(event)
-        if self.state.complete or not self.event_valid(event):
+        if not self.event_valid(event):
             return super().run()
         self.report_progress("进入复刻活动")
         self.enter()
-        if self.layout != "map" or current_part(self.ui.last) is None:
+        if self.layout != "map" or (not self.state.complete and current_part(self.ui.last) is None):
             return super().run()
 
         vh = SweepVeryHardBoss(self.robot)

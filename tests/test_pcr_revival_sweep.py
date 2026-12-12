@@ -83,7 +83,7 @@ class PCRRevivalSweepTest(unittest.TestCase):
 
     def test_wrong_stage_and_inconsistent_preview_cannot_submit(self):
         for frame, reason in ((self.detail(1, stage="1-2"), "剩余次数"),
-                              (self.detail(1, after="73"), "预览")):
+                              (self.detail(2, after="73", count=2), "预览")):
             with self.subTest(reason=reason), self.assertRaisesRegex(EventUIError, reason):
                 self.flow.sweep_stage(frame, "1-3")
         self.ui.click.assert_not_called()
@@ -178,6 +178,69 @@ class PCRRevivalSweepTest(unittest.TestCase):
             self.flow.stage("1-1")
         self.assertEqual(self.ui.click.call_args_list, [call((181, 361)), call(self.sweep.PREVIOUS_STAGE)])
 
+    def bulk_screen(self, *, preview=False, extra=()):
+        if preview:
+            labels = [
+                ("一键扫荡确认", 470, 45), ("挑战", 590, 482), ("取消", 340, 482), ("40", 245, 358),
+            ]
+            for number, y in enumerate(range(100, 301, 50), 1):
+                labels.extend(((f"活动关卡H-{number}", 160, y), ("1", 860, y + 15)))
+        else:
+            labels = [
+                ("关卡一览", 470, 45), ("全部勾选", 828, 102), ("一键扫荡", 814, 485), ("1", 803, 415),
+            ]
+            for number, y in enumerate(range(140, 341, 50), 1):
+                labels.extend(((f"活动关卡H-{number}", 160, y), ("1/3", 460, y + 24)))
+        return Frame(*labels, *extra)
+
+    def bulk_setup(self, preview):
+        self.flow.open_hard = Mock(return_value=Frame(("扫荡", 919, 151)))
+        self.flow.bulk_list = Mock(return_value=self.bulk_screen())
+        self.flow.settle_bulk = Mock()
+        self.ui.wait.side_effect = lambda predicate, description, **kwargs: preview if predicate(preview) else None
+
+    def test_map_bulk_uses_top_right_entry_and_confirms_verified_five_row_plan(self):
+        preview = self.bulk_screen(preview=True)
+        self.bulk_setup(preview)
+        plan = dict.fromkeys(self.sweep.HARD_MAP_STAGES, 1)
+        self.assertEqual(self.flow.try_bulk(), plan)
+        self.flow.settle_bulk.assert_called_once_with(plan)
+        self.assertEqual(self.ui.click.call_args_list, [
+            call((919, 140)),
+            *(call((851, y + 16), delay=.2) for y in range(140, 341, 50)),
+            call(self.flow.bulk_list.return_value.items[2]), call(preview.items[1]),
+        ])
+
+    def test_bulk_never_confirms_if_an_extra_normal_stage_is_in_preview(self):
+        self.bulk_setup(self.bulk_screen(preview=True, extra=(("活动关卡N-1", 160, 345),)))
+        self.assertIsNone(self.flow.try_bulk())
+        self.flow.settle_bulk.assert_not_called()
+        self.assertEqual(self.ui.click.call_args_list[-1], call(self.flow.bulk_list.return_value.items[2]))
+        self.assertEqual(self.ui.expect_click.call_args_list, [
+            call("取消", (160, 440, 715, 529), exact=True),
+            call("取消", self.sweep.BULK_CANCEL, exact=True),
+        ])
+
+    def test_bulk_does_not_submit_again_when_counts_stay_nonzero(self):
+        screen = self.bulk_screen()
+        self.ui.capture.return_value = screen
+        with self.assertRaisesRegex(EventUIError, "不再重复扫荡"):
+            self.flow.settle_bulk({"1-1": 1})
+        self.ui.click.assert_not_called()
+
+    def test_bulk_return_to_map_only_reopens_list_to_verify_counts(self):
+        receipt = Frame(("扫荡结果", 475, 45), ("跳过", 485, 475))
+        map_frame = Frame(("扫荡", 919, 151))
+        settled = Frame(("关卡一览", 470, 45), ("活动关卡H-1", 160, 160), ("0/3", 460, 181))
+        self.ui.capture.side_effect = [receipt, map_frame]
+        self.flow.bulk_list = Mock(return_value=settled)
+        self.flow.on_hard_tab = Mock(return_value=True)
+        self.flow.leave_bulk = Mock()
+        with patch.object(self.sweep, "event_layout", return_value="map"):
+            self.flow.settle_bulk({"1-1": 1})
+        self.assertEqual(self.ui.click.call_args_list, [call(receipt.items[1]), call((919, 140))])
+        self.flow.leave_bulk.assert_called_once_with()
+
     def test_split_starts_on_visible_part_and_does_not_switch_after_block(self):
         screen = Frame()
         self.ui.last = self.ui.capture.return_value = screen
@@ -203,3 +266,16 @@ class PCRRevivalSweepTest(unittest.TestCase):
             switch.reset_mock()
             self.assertEqual(self.sweep.run_in_revival_parts(self.runner, Mock(return_value=blocked)), {"后篇": blocked})
             switch.assert_not_called()
+
+    def test_named_revival_stage_reads_stamina_below_recovery_timer(self):
+        screen = Frame(("缪斯镇1-2", 113, 52), ("剩余挑战次数", 807, 415), ("3/3", 905, 414),
+                       ("282730张", 870, 286), ("681", 685, 414), ("657", 726, 414),
+                       ("使用3张", 756, 334), ("00:00后回复体力", 668, 394))
+        original_number = self.ui.number.side_effect
+        self.ui.number.side_effect = lambda frame, roi: (
+            None if roi == self.sweep.STAMINA_AFTER else original_number(frame, roi)
+        )
+        self.flow.settle = Mock()
+        self.assertEqual(self.flow.sweep_stage(screen, "1-2"), 3)
+        self.flow.settle.assert_called_once_with("1-2", 0, 3, 24)
+        self.ui.click.assert_called_once_with(screen.find("使用3张", exact=True))

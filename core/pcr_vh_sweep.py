@@ -112,9 +112,12 @@ class SweepVeryHardBoss(BaseTask):
         if not revival_page(screen) or legacy_hub(screen):
             raise EventUIError("未核实复刻困难地图")
         if name := high_confidence(screen, VH, MAP_BOSS_LABELS):
-            # The difficulty tag is below the tappable boss node.
             x, y = name.center
-            ui.click((x, y - 60))
+            appearance = high_confidence(
+                screen, r"第[1-9]\d*只出现[!！]?", (max(0, x - 65), y - 85, min(960, x + 65), y - 25),
+            )
+            # The appearance ribbon can cover the usual point above the difficulty badge.
+            ui.click((x, appearance.center[1] - 55 if appearance else y - 60))
             return self.wait_detail(ui)
         if not scanned_hub:
             return self.open_from_hub(ui, hard.map.hub())
