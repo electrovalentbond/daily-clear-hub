@@ -5,6 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import numpy as np
+
 
 class Frame:
     def __init__(self, *labels, blue=True):
@@ -36,6 +38,7 @@ class BaseTask:
 class VeryHardSweepTests(unittest.TestCase):
     def setUp(self):
         self.ui = Mock()
+        self.ui.read_region.side_effect = lambda screen, *_args, **_kwargs: screen
         self.runner = SimpleNamespace(ui=self.ui, layout="map")
         self.hub = Frame(("活动关卡", 557, 202), ("讨伐证交换", 616, 334), ("首领挑战券", 750, 120))
         self.list = Frame(("活动关卡", 557, 202), ("讨伐证交换", 616, 334), ("首领挑战券", 750, 120),
@@ -126,7 +129,7 @@ class VeryHardSweepTests(unittest.TestCase):
         self.assertEqual(self.clicks(), ["高难"])
 
     def test_second_part_requires_a_verified_remaining_attempt(self):
-        self.serve([self.map], [self.detail, self.map], [])
+        self.serve([self.map], [self.detail, self.detail, self.map], [])
         report = self.task.sweep_current_part(self.runner, require_daily_counter=True)
         self.assertEqual(report["status"], "unavailable")
         self.assertIn("独立剩余次数无法核实", report["reason"])
@@ -139,6 +142,40 @@ class VeryHardSweepTests(unittest.TestCase):
         self.assertEqual(report, {"status": "already_complete"})
         self.assertEqual(self.clicks(), [(865, 236), "取消"])
         self.ui.number.assert_not_called()
+
+    def test_second_part_sweeps_with_the_legacy_remaining_defeat_label(self):
+        self.detail.items.extend([
+            SimpleNamespace(text="合计讨伐数", center=(808, 28), score=.99),
+            SimpleNamespace(text="剩余讨伐数", center=(651, 409), score=.99),
+            SimpleNamespace(text="1/1", center=(929, 409), score=.99),
+        ])
+        self.serve([self.map, self.detail],
+                   [self.detail, self.preview, self.result, self.result, self.detail, self.map],
+                   [178, 148, 27])
+        self.assertEqual(self.task.sweep_current_part(self.runner, require_daily_counter=True),
+                         {"status": "complete", "swept": 1})
+        self.assertEqual(self.clicks(), [(865, 236), "击败1只", "确认", "确认", "取消"])
+
+    def test_rescans_the_boss_and_uses_focused_ocr_for_the_counter_and_button(self):
+        loading = Frame(("BOSS详情", 120, 45), ("高难", 255, 45), ("取消", 666, 462))
+        ready = Frame(("BOSS详情", 120, 45), ("高难", 255, 45),
+                      ("首领挑战券数量", 650, 424), ("取消", 666, 462))
+        counter = Frame(("剩余讨伐数:1/1", 680, 407))
+        sweep = Frame(("扫荡", 762, 370))
+
+        def crop(screen, roi, **_kwargs):
+            if screen is ready and roi == self.sweep.DAILY_COUNTER_CROPS[0]:
+                return counter
+            if screen is ready and roi == self.sweep.SWEEP_CONTROL_CROP:
+                return sweep
+            return screen
+
+        self.ui.read_region.side_effect = crop
+        self.serve([self.map, ready],
+                   [loading, ready, self.preview, self.result, self.result, ready, self.map],
+                   [178, 148, 27])
+        self.assertEqual(self.task.sweep_current_part(self.runner, require_daily_counter=True)["swept"], 1)
+        self.assertEqual(self.clicks(), [(865, 236), "扫荡", "确认", "确认", "取消"])
 
     def test_split_task_requests_extra_counter_after_a_successful_sweep(self):
         def run_both(_runner, action):
@@ -163,6 +200,16 @@ class VeryHardSweepTests(unittest.TestCase):
         self.assertNotIn("pending_unreconciled", report)
         self.assertEqual(self.clicks(), ["高难"])
 
+    def test_ticket_preview_splits_balances_at_the_observed_arrow(self):
+        self.detail.image = np.zeros((540, 960, 3), dtype=np.uint8)
+        for y, left, right in ((425, 863, 872), (449, 894, 901)):
+            with self.subTest(y=y):
+                self.detail.image.fill(0)
+                self.detail.image[y - 2:y + 3, left:right] = (20, 141, 250)
+                before, after = self.sweep.ticket_balance_regions(self.detail, y)
+                self.assertEqual(before, (800, y - 13, left - 2, y + 14))
+                self.assertEqual(after, (right + 1, y - 13, 950, y + 14))
+
     def test_failed_receipt_keeps_the_submitted_sweep_pending(self):
         self.serve([self.list], [self.detail, self.preview], [89, 59, 27])
         with patch.object(self.task, "settle", side_effect=UIError("没有确认回执")):
@@ -179,7 +226,9 @@ class VeryHardSweepTests(unittest.TestCase):
 
     def test_daily_counter_anchors_label_and_rejects_lifetime_count(self):
         self.assertIsNone(self.sweep.remaining_today(Frame(("讨伐次数0/1", 902, 47))))
+        self.assertIsNone(self.sweep.remaining_today(Frame(("合计讨伐数", 748, 47), ("1/1", 902, 47))))
         self.assertIsNone(self.sweep.remaining_today(Frame(("剩余挑战次数10/1", 902, 47))))
         self.assertIsNone(self.sweep.remaining_today(Frame(("剩余挑战次数0/1其他", 902, 47))))
         self.assertEqual(self.sweep.remaining_today(Frame(("剩余挑战次数0/1", 902, 47))), 0)
+        self.assertEqual(self.sweep.remaining_today(Frame(("剩余讨伐数0/1", 677, 419))), 0)
         self.assertEqual(self.sweep.remaining_today(Frame(("剩余挑战次数", 740, 47), ("1/1", 902, 47))), 1)

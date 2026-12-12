@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearPcr",
     "label": "公主连结 B 服",
-    "version": "1.4.5",
+    "version": "1.4.6",
     "description": "在绑定的模拟器中登录 B 服。添加需要的任务，在队列中逐项启用或跳过。",
     "controller": [
         {

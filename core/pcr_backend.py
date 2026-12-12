@@ -165,9 +165,9 @@ def _run_cli(
         if code:
             _log_stderr(errors, log)
 
-    bulk_prefix = "[剧情活动] 复刻批量扫荡："
-    bulk_messages = [line for line in stdout[:json_start].splitlines() if line.startswith(bulk_prefix)]
-    for line in bulk_messages[-8:]:
+    sweep_prefixes = ("[剧情活动] 复刻批量扫荡：", "[剧情活动] 复刻高难首领（")
+    sweep_messages = [line for line in stdout[:json_start].splitlines() if line.startswith(sweep_prefixes)]
+    for line in sweep_messages[-8:]:
         log(f"pcr-script 输出：{line[:400]}")
 
     tasks = report.get("tasks")

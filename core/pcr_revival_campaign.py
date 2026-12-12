@@ -37,8 +37,12 @@ class AutoMasRevivalEventOnce(RevivalEventOnce):
             self.report_progress(f"复刻{part} · 非常困难首领扫荡")
             swept = any(report["parts"]["高难"].get("swept") for report in previous.values())
             boss = vh.sweep_current_part(self, require_daily_counter=swept)
-            if boss.get("reason"):
-                self.log(f"复刻{part}高难首领：{boss['reason']}")
+            outcome = boss.get("reason") or {
+                "already_complete": "当日剩余讨伐数为 0/1",
+                "complete": "已核实扫荡 1 只",
+            }.get(boss["status"])
+            if outcome:
+                self.log(f"复刻高难首领（{part}）：{outcome}")
             return summarize_revival_parts({"困难": hard, "高难": boss})
 
         try:

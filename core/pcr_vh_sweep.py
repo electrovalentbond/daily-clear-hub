@@ -9,8 +9,8 @@ from pcrscript.tasks import BaseTask
 from core.pcr_revival_sweep import MapHardSweep, enter_active_revival
 
 
-VH = r"高难(?:度)?|非常困难|VERYHARD"
-SWEEP_ONE = r"击败1只|使用1张(?:扫荡券)?"
+VH = r"高难(?:度)?|非常困难|(?i:VERYHARD)"
+SWEEP_ONE = r"(?:击败|讨伐|扫荡)[1一](?:只|次)|使用[1一]张(?:扫荡券)?"
 SWEEP_CONFIRMATION = r"扫荡券确认|扫荡确认"
 SWEEP_RESULT = r"扫荡结果|扫荡券使用结果|扫荡完成"
 # The legacy CN client spends 30 boss tickets for one Very Hard sweep.
@@ -21,6 +21,12 @@ MAP_BOSS_LABELS = (0, 120, 960, 380)
 TICKET_BEFORE = (831, 412, 875, 439)
 TICKET_AFTER = (884, 412, 928, 439)
 SWEEP_TICKETS = (795, 318, 855, 345)
+TICKET_LABEL = r"首领挑战券(?:数量|持有数)?|(?i:BOSS)券(?:数量|持有数)?"
+TICKET_ROW = (580, 393, 815, 459)
+DAILY_COUNTER = (600, 15, 950, 494)
+DAILY_COUNTER_CROPS = ((596, 380, 950, 442), (619, 18, 950, 113))
+SWEEP_CONTROL = (672, 320, 875, 415)
+SWEEP_CONTROL_CROP = (698, 343, 850, 400)
 
 
 def high_confidence(screen, pattern, region):
@@ -28,30 +34,68 @@ def high_confidence(screen, pattern, region):
     return item if item is not None and item.score >= .90 else None
 
 
-def remaining_today(screen):
-    """Only a daily counter can show completion, not lifetime boss defeats."""
-    region = (635, 15, 949, 494)
+def read_daily_counter(screen):
+    region = DAILY_COUNTER
     if high_confidence(screen, r"今日已(?:讨伐|击败)|(?:当日|今日)(?:挑战|扫荡)次数已用完", region):
         return 0
-    label = r"(?:今日)?剩余(?:挑战|扫荡|讨伐)次数"
+    label = r"(?:今日)?剩余(?:挑战|扫荡|讨伐)(?:次数|只数|数)"
     counter = high_confidence(screen, label + r"[:：]?[01]/1", region)
     if counter is not None:
         return int(normalized(counter.text)[-3])
     anchor = high_confidence(screen, label + r"[:：]?", region)
     if anchor is not None:
         x, y = anchor.center
-        row = high_confidence(screen, r"[01]/1", (x + 35, y - 12, 949, y + 12))
+        row = high_confidence(screen, r"[01]/1", (x + 35, y - 12, 950, y + 12))
         if row is not None:
             return int(normalized(row.text)[0])
     return None
 
 
-def sweep_preview(ui, screen):
+def remaining_today(screen, ui=None):
+    """Only a labelled daily counter can establish the remaining attempts."""
+    value = read_daily_counter(screen)
+    if value is None and ui is not None:
+        for roi in DAILY_COUNTER_CROPS:
+            value = read_daily_counter(ui.read_region(screen, roi, classify=False))
+            if value is not None:
+                break
+    return value
+
+
+def sweep_button(ui, screen, remaining):
+    label = SWEEP_ONE + (r"|扫荡" if remaining == 1 else "")
+    button = high_confidence(screen, label, SWEEP_CONTROL)
+    if button is None:
+        for roi in (SWEEP_CONTROL_CROP, SWEEP_CONTROL):
+            button = high_confidence(ui.read_region(screen, roi, classify=False), label, roi)
+            if button is not None:
+                break
+    return button
+
+
+def ticket_balance_regions(screen, y):
+    left, right = (TICKET_BEFORE[0], TICKET_BEFORE[2]), (TICKET_AFTER[0], TICKET_AFTER[2])
+    image = getattr(screen, "image", None)
+    if image is not None:
+        # The orange arrow moves with the layout. Split at its edges so neither
+        # crop cuts off a digit or includes text from the other balance.
+        x = 845
+        blue, green, red = image[y - 10:y + 11, x:920].astype("int16").transpose(2, 0, 1)
+        orange = (red >= 190) & (green >= 70) & (green <= 207) & (red - green >= 40) & (green - blue >= 28)
+        columns = (orange.sum(axis=0) >= 2).nonzero()[0]
+        if 3 <= len(columns) <= 18 and columns[-1] - columns[0] < 18:
+            left = (800, x + int(columns[0]) - 2)
+            right = (x + int(columns[-1]) + 2, 950)
+    return ((left[0], y - 13, left[1], y + 14), (right[0], y - 13, right[1], y + 14))
+
+
+def sweep_preview(ui, screen, ticket_label=None):
     """Verify ticket counts for a single submission from the legacy boss panel."""
     # The full-frame recognizer can merge balances on both sides of the arrow
     # into a single high-confidence string such as 5525 for 55 → 25.
+    before, after = ticket_balance_regions(screen, ticket_label.center[1]) if ticket_label else (TICKET_BEFORE, TICKET_AFTER)
     return tuple(ui.number(ui.read_region(screen, region, classify=False), region)
-                 for region in (TICKET_BEFORE, TICKET_AFTER, SWEEP_TICKETS))
+                 for region in (before, after, SWEEP_TICKETS))
 
 
 def confirmation(screen):
@@ -136,7 +180,7 @@ class SweepVeryHardBoss(BaseTask):
     @staticmethod
     def settle(ui):
         screen = ui.wait(lambda frame: result(frame) or (
-            boss_detail(frame) and high_confidence(frame, VH, VH_BADGE) and remaining_today(frame) == 0
+            boss_detail(frame) and high_confidence(frame, VH, VH_BADGE) and remaining_today(frame, ui) == 0
         ), "核对高难首领扫荡结果", timeout=30)
         ui.save("vh_sweep_result", screen)
         # Result animation controls only apply while its title remains on
@@ -191,20 +235,34 @@ class SweepVeryHardBoss(BaseTask):
             screen = self.open_vh(runner)
             if screen is None:
                 return {"status": "unavailable", "reason": "当前复刻页面未发现高难首领"}
-            remaining = remaining_today(screen)
+            for attempt in range(2):
+                remaining = remaining_today(screen, ui)
+                if remaining == 0:
+                    break
+                button = sweep_button(ui, screen, remaining)
+                if (button is not None and screen.blue_button(button)
+                        and (not require_daily_counter or remaining == 1)):
+                    break
+                if attempt == 0:
+                    screen = self.wait_detail(ui)
             if remaining == 0:
                 close_detail(ui, screen)
                 return {"status": "already_complete"}
             if require_daily_counter and remaining != 1:
                 close_detail(ui, screen)
                 return {"status": "unavailable", "reason": "已有一篇完成高难首领扫荡，另一篇的独立剩余次数无法核实"}
-            button = high_confidence(screen, SWEEP_ONE, (700, 330, 820, 412))
-            if button is None or not screen.blue_button(button):
+            if button is None:
                 close_detail(ui, screen)
-                return {"status": "unavailable", "reason": "高难首领今日无可用扫荡或尚未解锁扫荡"}
-            if not high_confidence(screen, r"首领挑战券数量|BOSS券数量", (580, 395, 810, 450)):
+                return {"status": "unavailable", "reason": "高难首领详情未识别到单次扫荡按钮"}
+            if not screen.blue_button(button):
+                close_detail(ui, screen)
+                return {"status": "unavailable", "reason": "高难首领扫荡按钮当前不可用"}
+            ticket_label = high_confidence(screen, TICKET_LABEL, TICKET_ROW)
+            if ticket_label is None:
+                ticket_label = high_confidence(ui.read_region(screen, TICKET_ROW, classify=False), TICKET_LABEL, TICKET_ROW)
+            if ticket_label is None:
                 raise EventUIError("未核实首领挑战券余额行")
-            before, after, tickets = sweep_preview(ui, screen)
+            before, after, tickets = sweep_preview(ui, screen, ticket_label)
             if (before is not None and before < BOSS_TICKET_COST) or tickets == 0:
                 close_detail(ui, screen)
                 return {"status": "unavailable", "reason": "现有首领挑战券或扫荡券不足"}

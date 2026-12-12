@@ -129,11 +129,13 @@ class TestPCRBackend(unittest.TestCase):
         run_pcr(self.game, self.runner(error_output='\n{"status":"error"}\n'), log=messages.append)
         self.assertIn("  schedule  complete", messages)
 
-    def test_batch_sweep_diagnostic_is_logged_with_a_valid_task_report(self):
+    def test_sweep_diagnostics_are_logged_with_a_valid_task_report(self):
         messages = []
         diagnostic = "[剧情活动] 复刻批量扫荡：列表只核实到 3/5 个困难关卡的剩余次数，改为逐关扫荡"
-        run_pcr(self.game, self.runner(extra_output=f"{diagnostic}\r\n"), log=messages.append)
+        boss = "[剧情活动] 复刻高难首领（前篇）：高难首领详情未识别到单次扫荡按钮"
+        run_pcr(self.game, self.runner(extra_output=f"{diagnostic}\r\n{boss}\r\n"), log=messages.append)
         self.assertIn(f"pcr-script 输出：{diagnostic}", messages)
+        self.assertIn(f"pcr-script 输出：{boss}", messages)
         self.assertIn("  schedule  complete", messages)
 
     def test_individual_rejects_multiple_tasks_before_launch(self):
