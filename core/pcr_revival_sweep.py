@@ -46,7 +46,10 @@ BULK_CANCEL = (435, 440, 715, 529)
 BULK_ACTION = (695, 440, 930, 529)
 BULK_CLEAR = (730, 75, 935, 142)
 BULK_LIST = "关卡一览"
-BULK_PREVIEW = r"(?:一键)?扫荡确认"
+# Full-frame OCR can drop the leading horizontal stroke of 一键.
+BULK_PREVIEW = r"(?:一?键)?扫荡确认"
+BULK_PREVIEW_LABEL = (390, 26, 570, 59)
+BULK_PREVIEW_BOTTOM = 337
 BULK_VIEW_BOTTOM = 378
 BULK_QUANTITY = (795, 400, 831, 429)
 BULK_ACTION_LABEL = (715, 459, 900, 499)
@@ -193,7 +196,7 @@ def bulk_preview_rows(screen, aliases, *, allow_partial=False):
             if screen.find(r"(?i:NORMAL)|普通", region, exact=True):
                 return None
             if not screen.find(BULK_HARD_BADGE + r"|剩余挑战次数(?:[:：]?[0-3]/3)?", region, exact=True):
-                if allow_partial and y >= 315:
+                if allow_partial and label in aliases and y + 34 > BULK_PREVIEW_BOTTOM:
                     continue
                 return None
             stage = aliases.get(label)
@@ -362,6 +365,12 @@ class MapHardSweep:
             costs.append(before - after if before is not None and after is not None else None)
         return tuple(costs)
 
+    def bulk_preview_visible(self, frame):
+        if frame.find(BULK_PREVIEW, BULK_TITLE, exact=True):
+            return True
+        title = self.ui.read_region(frame, BULK_PREVIEW_LABEL, classify=False)
+        return bool(title.find(BULK_PREVIEW, BULK_PREVIEW_LABEL, exact=True))
+
     def bulk_confirmation_counts(self, frame, plan, aliases, *, can_scroll):
         actual = {}
         previous = None
@@ -375,7 +384,10 @@ class MapHardSweep:
             previous = signature
             for stage, row in rows.items():
                 y = row.center[1]
-                count = self.ui.number(frame, (830, y + 3, 925, y + 48))
+                # The fixed footer covers the last row and contains other numbers.
+                if y + 30 > BULK_PREVIEW_BOTTOM:
+                    continue
+                count = self.ui.number(frame, (830, y + 3, 925, min(y + 48, BULK_PREVIEW_BOTTOM)))
                 if count is not None:
                     if count != plan[stage]:
                         return frame, None
@@ -384,7 +396,7 @@ class MapHardSweep:
                 break
             self.runner.check_deadline()
             self.ui.swipe((700, 308), (700, 200))
-            frame = self.ui.wait(lambda s: s.find(BULK_PREVIEW, BULK_TITLE, exact=True),
+            frame = self.ui.wait(self.bulk_preview_visible,
                                  "复刻批量扫荡确认列表", timeout=6)
         return frame, actual
 
@@ -436,17 +448,17 @@ class MapHardSweep:
         if selected != selection and (sweep_tickets != total_sweeps or not valid_stamina):
             return self.leave_bulk(f"勾选后只复核到 {len(selected)}/{len(selection)} 关，且无法核实完整消费预览")
 
-        button = screen.find("一键扫荡", BULK_ACTION, exact=True)
+        button = screen.find("一?键扫荡", BULK_ACTION, exact=True)
         if button is None:
             button = self.ui.read_region(screen, BULK_ACTION_LABEL, classify=False).find(
-                "一键扫荡", BULK_ACTION_LABEL, exact=True)
+                "一?键扫荡", BULK_ACTION_LABEL, exact=True)
         if not screen.blue_button(button) or screen.find("体力不足|扫荡券不足", (35, 440, 470, 505)):
             return self.leave_bulk("未核实到可点击的一键扫荡按钮或提示资源不足")
 
         self.runner.log(f"复刻批量扫荡：打开确认页，勾选复核 {len(selected)}/{len(selection)} 关，"
                         f"预计消耗 {sweep_tickets if sweep_tickets is not None else '未读到'} 张扫荡券")
         self.ui.click(button)
-        screen = self.ui.wait(lambda frame: frame.find(BULK_PREVIEW, BULK_TITLE, exact=True),
+        screen = self.ui.wait(self.bulk_preview_visible,
                               "复刻批量扫荡确认", timeout=8)
         aliases = {label: stage for stage, (label, _) in selection.items()}
         screen, actual = self.bulk_confirmation_counts(screen, plan, aliases, can_scroll=sweep_tickets == total_sweeps)
@@ -454,7 +466,12 @@ class MapHardSweep:
         if screen.find("消耗体力", CONFIRM_COST_LABELS, exact=True):
             total_stamina = sweep_cost(self.ui, screen, "消耗体力") or total_stamina
         confirm = screen.find("挑战|开始扫荡|确认|确定", BULK_CANCEL, exact=True)
-        if (actual != plan or total_stamina is None or not 0 < total_stamina <= MAX_HARD_STAMINA * total_sweeps
+        # Some layouts expose the aggregate again under the fixed footer.
+        total = None
+        if screen.find("合计扫荡次数", (770, 338, 925, 365), exact=True):
+            total = self.ui.number(screen, (835, 367, 902, 401))
+        if (actual != plan or (total is not None and total != total_sweeps)
+                or total_stamina is None or not 0 < total_stamina <= MAX_HARD_STAMINA * total_sweeps
                 or (valid_stamina and total_stamina != stamina_cost)
                 or not screen.blue_button(confirm)):
             self.ui.save("revival_bulk_preview_unverified", screen)
@@ -673,7 +690,7 @@ class MapHardSweep:
                 if cancel:
                     self.ui.click(cancel)
                 raise EventUIError("扫荡遇到资源或次数恢复提示，停止消费")
-            if screen.find("扫荡券确认", CONFIRM_TITLE, exact=True):
+            if screen.find("扫荡券?确认", CONFIRM_TITLE, exact=True):
                 if not submitted:
                     if screen.find(r"消耗体力|消耗(?:扫荡)?券", CONFIRM_COST_LABELS, exact=True):
                         actual_tickets = sweep_cost(self.ui, screen, "消耗券")

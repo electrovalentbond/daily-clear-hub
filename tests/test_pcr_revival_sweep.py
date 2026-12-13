@@ -95,7 +95,7 @@ class PCRRevivalSweepTest(unittest.TestCase):
         self.ui.click.assert_not_called()
 
     def test_half_stamina_sweep_confirms_once_and_waits_for_updated_attempts(self):
-        confirm = Frame(("扫荡券确认", 478, 141), ("要消耗扫荡券和体力通关关卡吗", 480, 227),
+        confirm = Frame(("扫荡确认", 478, 141), ("要消耗扫荡券和体力通关关卡吗", 480, 227),
                         ("确认", 591, 370))
         result = Frame(("扫荡结果", 478, 40), ("跳过", 476, 475))
         self.ui.capture.side_effect = [self.detail(3, count=2, tickets="2", after="70"),
@@ -326,6 +326,48 @@ class PCRRevivalSweepTest(unittest.TestCase):
         self.assertEqual(self.flow.try_bulk(), expected)
         self.flow.settle_bulk.assert_called_once_with(expected)
         self.assertEqual(self.ui.click.call_args_list[-2:], [call(selector.items[-1]), call(preview.items[1])])
+
+    def test_bulk_truncated_title_and_clipped_fourth_row_require_a_second_page(self):
+        first = Frame(("键扫荡确认", 493, 42), ("缪斯镇1-2", 101, 312), ("15", 873, 381),
+                      *[(f"缪斯镇1-{5-i}", 101, 118 + i * 65) for i in range(3)],
+                      *[("困难", 224, 145 + i * 65) for i in range(3)],
+                      *[("3", 879, 143 + i * 65) for i in range(3)])
+        second = Frame(("键扫荡确认", 493, 42), ("缪斯镇1-2", 101, 204), ("困难", 224, 231),
+                       ("3", 879, 229), ("缪斯镇1-1", 101, 269), ("困难", 224, 296), ("3", 879, 294),
+                       ("挑战", 588, 478), ("132", 243, 360))
+        selector = Frame(("全部勾选", 828, 102), ("键扫荡", 814, 485), ("3", 807, 413))
+        counts = {f"1-{n}": (f"缪斯镇1-{n}", 3) for n in range(1, 6)}
+        self.bulk_setup(first)
+        self.flow.bulk_list.return_value = selector
+        self.flow.bulk_counts = Mock(return_value=counts)
+        self.flow.bulk_footer_cost = Mock(return_value=(132, 15))
+        pages = iter((first, second))
+
+        def wait(predicate, description, **kwargs):
+            page = next(pages)
+            self.assertTrue(predicate(page), description)
+            return page
+
+        self.ui.wait.side_effect = wait
+        plan = dict.fromkeys(counts, 3)
+        self.assertEqual(self.flow.try_bulk(), plan)
+        self.ui.swipe.assert_called_once()
+        self.flow.settle_bulk.assert_called_once_with(plan)
+        self.assertEqual(self.ui.click.call_args_list[-1], call(second.items[-2]))
+        self.assertTrue(self.sweep.sweep_result(Frame(("键扫荡结果", 493, 42))))
+
+    def test_extra_sweeps_in_the_footer_block_submission(self):
+        self.bulk_setup(self.bulk_screen(preview=True, extra=(("合计扫荡次数", 842, 351), ("6", 873, 381))))
+        self.assertIsNone(self.flow.try_bulk())
+        self.flow.settle_bulk.assert_not_called()
+        self.assertEqual(self.ui.click.call_args_list[-1], call(self.flow.bulk_list.return_value.items[2]))
+
+    def test_bulk_title_crop_never_accepts_a_receipt_or_body_as_confirmation(self):
+        frame = Frame(("键扫荡结果", 493, 42), ("一键扫荡确认", 480, 145))
+        self.assertFalse(self.flow.bulk_preview_visible(frame))
+        self.ui.read_region.side_effect = None
+        self.ui.read_region.return_value = Frame(("一键扫荡确认", 480, 42))
+        self.assertTrue(self.flow.bulk_preview_visible(Frame()))
 
     def test_confirmation_reads_another_page_only_with_verified_selector_totals(self):
         first = Frame(("一键扫荡确认", 480, 40), ("活动关卡H-1", 160, 145), ("3", 861, 170))

@@ -41,7 +41,7 @@ class Card:
 
 @dataclass(frozen=True)
 class Board:
-    """A preview can omit unreadable unselected cards and projected buffs."""
+    """Only the chosen card is required after selection. Projected buffs may be unreadable."""
 
     turn: int
     phase: str
@@ -248,7 +248,7 @@ def _floor_templates():
     return floors
 
 
-def _read_cells(frame, preview_category=None, preview_targets=frozenset()):
+def _read_cells(frame, preview_category=None, preview_targets=frozenset(), *, skill_targets=frozenset()):
     cells = []
     for index, (x, y) in enumerate(ROOMS):
         categories = set()
@@ -259,7 +259,12 @@ def _read_cells(frame, preview_category=None, preview_targets=frozenset()):
             if (chip.min(axis=2) >= light).mean() >= .18:
                 categories.add(category)
             elif np.median(chip.max(axis=2)) >= 32:
-                return None
+                # On the staff screen a room outline tints even the unused slots.
+                # Require a dark, saturated background without any bright icon.
+                peak = chip.max(axis=2)
+                tint = (peak <= 110) & (peak.astype(int) - chip.min(axis=2) >= 30)
+                if index not in skill_targets or tint.mean() < .95:
+                    return None
         cells.append(frozenset(categories))
     return tuple(cells)
 
@@ -290,7 +295,9 @@ def _proposal(frame, index):
         return "selected"
     # The badge bobs and squashes vertically, while the vivid label remains wide.
     blue, green, red = np.moveaxis(chip.astype(np.int16), -1, 0)
+    # Exclude the pink top border, which also spans rooms with spent skills.
     pink = (red > 205) & (red > green + 110) & (blue > 32) & (blue < 164)
+    pink = pink[10:]
     if pink.sum() >= 200 and (pink.sum(axis=1) >= 30).any():
         return "available"
     return None
@@ -373,17 +380,19 @@ def read_board(ui, frame):
     cards = tuple(_read_card(frame, center, skill_phase) for center in centers)
     preview_targets = frozenset()
     preview_category = None
-    if phase == "preview":
+    if selected is not None:
         card = cards[selected]
         if card is None:
             return None
-        preview_category = card.category
-        preview_targets = _outlined_rooms(frame)
+        if phase == "preview":
+            preview_category = card.category
+            preview_targets = _outlined_rooms(frame)
     elif any(card is None for card in cards):
         return None
 
     # Preview glow can obscure projected buffs. Skill selection uses the board after Next.
-    cells = _read_cells(frame, preview_category, preview_targets)
+    skill_targets = _outlined_rooms(frame) if skill_phase else frozenset()
+    cells = _read_cells(frame, preview_category, preview_targets, skill_targets=skill_targets)
     if cells is None and phase != "preview":
         return None
     available, selected_skill = _skills(frame) if skill_phase else (frozenset(), None)

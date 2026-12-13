@@ -31,7 +31,35 @@ class TestTavernFlow(unittest.TestCase):
         self.policy = tavern_policy
         self.scenes = tavern_scenes
         self.Card = tavern_board.Card
+        self.board = tavern_board
         self.Board = tavern_board.Board
+
+    def test_staff_highlight_tints_empty_slots_but_does_not_restore_spent_proposals(self):
+        board = self.board
+        frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)
+        for index, (x, y) in enumerate(board.ROOMS):
+            frame[y:y + 4, x:x + 120] = (90, 0, 240)
+            frame[y + 24:y + 44, x + 130:x + 154] = 252
+            frame[y + 24:y + 44, x + 190:x + 214] = 252
+            if index != 6:
+                frame[y + 44:y + 54, x + 10:x + 65] = (90, 0, 240)
+        cards = self.offers(("food", 80), ("food", 5), ("food", 80))
+        for turn, tint in enumerate(((13, 0, 82), (12, 0, 81), (0, 64, 80), (75, 75, 0), (12, 0, 85)), 1):
+            for x, y in board.ROOMS:
+                frame[y + 24:y + 44, x + 250:x + 274] = tint
+            with (
+                self.subTest(turn=turn),
+                patch.object(board, "read_turn", return_value=turn),
+                patch.object(board, "_phase", return_value=("skills", 1)),
+                patch.object(board, "_read_card", side_effect=cycle((None, cards[1], None))),
+            ):
+                state = board.read_board(None, frame)
+                self.assertEqual(state.cells, (frozenset({"food", "service"}),) * 9)
+                self.assertEqual(state.available, frozenset(range(9)) - {6})
+                self.assertIsNone(board.skill_button(None, frame, 6))
+                self.assertIsNone(board._read_cells(frame))
+                frame[60:80, 440:464] = 85  # An ambiguous grey slot is not a tinted empty slot.
+                self.assertIsNone(board.read_board(None, frame))
 
     def offers(self, *cards):
         return tuple(self.Card(category, percent, (100 + 100 * index, 620, 8, 8))
