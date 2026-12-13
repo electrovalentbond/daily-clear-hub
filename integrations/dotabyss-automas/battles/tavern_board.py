@@ -269,16 +269,20 @@ def _read_cells(frame, preview_category=None, preview_targets=frozenset(), *, sk
     return tuple(cells)
 
 
-def _outlined_rooms(frame):
+def _outlined_rooms(frame, *, skill_phase=False):
+    # The animated proposal can cover the left end of the top edge. Only
+    # staff selection has these badges. Preview highlights may be much shorter.
+    width = 248 if skill_phase else 84
     targets = set()
     for index, (x, y) in enumerate(ROOMS):
         blue, green, red = np.moveaxis(
-            _pixels(frame, (x + 20, y - 2, 84, 8)).astype(np.int16), -1, 0,
+            _pixels(frame, (x + 20, y - 2, width, 8)).astype(np.int16), -1, 0,
         )
         gold = (red > 118) & (green > 93) & (green > blue + 63)
         pink = (red > 135) & (red > blue + 35) & (blue > green + 25)
         green_outline = (green > 130) & (green > red + 42) & (green > blue + 20)
-        if (gold | pink | green_outline).any(axis=0).mean() >= .90:
+        edge = (gold | pink | green_outline).any(axis=0)
+        if edge[:84].mean() >= .90 or (skill_phase and edge[84:].mean() >= .90):
             targets.add(index)
     return frozenset(targets)
 
@@ -392,7 +396,7 @@ def read_board(ui, frame):
         return None
 
     # Preview glow can obscure projected buffs. Skill selection uses the board after Next.
-    skill_targets = _outlined_rooms(frame) if skill_phase else frozenset()
+    skill_targets = _outlined_rooms(frame, skill_phase=True) if skill_phase else frozenset()
     cells = _read_cells(frame, preview_category, preview_targets, skill_targets=skill_targets)
     if cells is None and phase != "preview":
         return None

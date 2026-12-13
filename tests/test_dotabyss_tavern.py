@@ -83,6 +83,36 @@ class TestTavernFlow(unittest.TestCase):
             self.assertIs(self.tavern._pick_skill(ui, missing, 80), following)
         self.assertEqual(taps, [(524, 104), (1184, 644)])
 
+    def test_raised_proposals_cover_the_left_border_of_highlighted_rooms(self):
+        board = self.board
+        frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)
+        pink = (90, 0, 240)
+        for index, (x, y) in enumerate(board.ROOMS):
+            frame[y:y + 4, x:x + 294] = pink
+            if index != 6:
+                frame[y - 2:y + 38, x + 10:x + 74] = 240
+                frame[y + 44:y + 58, x + 10:x + 74] = pink
+            frame[y + 24:y + 44, x + 130:x + 154] = 252
+            if index in (3, 4, 5):
+                frame[y + 24:y + 44, x + 190:x + 214] = 252
+                frame[y + 24:y + 44, x + 250:x + 274] = (5, 0, 49)
+        cards = self.offers(("food", 5), ("food", 10), ("food", 5))
+        food = frozenset({"food"})
+        middle = frozenset({"food", "service"})
+        with (
+            patch.object(board, "read_turn", return_value=2),
+            patch.object(board, "_phase", return_value=("skills", 0)),
+            patch.object(board, "_read_card", side_effect=cycle(cards)),
+        ):
+            state = board.read_board(None, frame)
+            self.assertEqual(state.cells, (food,) * 3 + (middle,) * 3 + (food,) * 3)
+            self.assertEqual(state.available, frozenset(range(9)) - {6})
+            self.assertEqual(self.policy.choose_skill(2, 5, state.cells, state.available), 5)
+            # Without an outline the tinted slot is still ambiguous.
+            x, y = board.ROOMS[3]
+            frame[y - 2:y + 6, x:x + 294] = 0
+            self.assertIsNone(board.read_board(None, frame))
+
     def test_staff_highlight_tints_empty_slots_but_does_not_restore_spent_proposals(self):
         board = self.board
         frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)
