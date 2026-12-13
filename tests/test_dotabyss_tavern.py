@@ -34,6 +34,55 @@ class TestTavernFlow(unittest.TestCase):
         self.board = tavern_board
         self.Board = tavern_board.Board
 
+    def test_narrow_proposals_survive_flip_but_not_stray_pink_lines(self):
+        board = self.board
+        frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)
+        pink = (90, 0, 240)
+        for x, y in board.ROOMS:
+            # Mid-flip label width is 36 px, with only 17-28 pink pixels per row.
+            frame[y + 39:y + 57, x + 24:x + 60] = pink
+            frame[y + 39:y + 57, x + 36:x + 48] = 0
+        self.assertEqual(board._skills(frame), (frozenset(range(9)), None))
+        x, y = board.ROOMS[6]
+        frame[y:y + 75, x:x + 80] = 0
+        frame[y + 40:y + 44, x + 10:x + 75] = pink
+        self.assertIsNone(board._proposal(frame, 6))
+        frame[y:y + 75, x:x + 80] = 0
+        frame[y + 18:y + 62, x + 35:x + 49] = pink
+        self.assertIsNone(board._proposal(frame, 6))
+
+    def test_first_turn_waits_without_clicking_until_left_bottom_is_ready(self):
+        cards = self.offers(("drink", 80), ("drink", 80), ("food", 80))
+        cells = (frozenset(),) * 9
+        missing = self.Board(1, "skills", cards, cells, 0, available=frozenset({3, 7, 8}))
+        ready = self.Board(1, "skills", cards, cells, 0, available=frozenset(range(9)))
+        selected = self.Board(1, "skills", cards, cells, 0, selected_skill=6)
+        following = self.Board(2, "cards", cards, cells)
+        taps = []
+        clock = 0
+
+        def advance(seconds):
+            nonlocal clock
+            clock += seconds
+
+        def screenshot():
+            if clock < 1:
+                self.assertFalse(taps)
+                return missing
+            return (ready, selected, following)[len(taps)]
+
+        ui = self.common.BattleUI(SimpleNamespace(screenshot=screenshot, click=lambda x, y: taps.append((x, y))))
+        ui.close_overlays = lambda _: False
+        with (
+            patch.multiple(self.common, monotonic=lambda: clock, sleep=advance),
+            patch.multiple(self.tavern, read_board=lambda ui, frame: frame,
+                           read_turn=lambda ui, frame: frame.turn, read_phase=lambda ui, frame: frame.phase,
+                           skill_button=lambda ui, frame, index: (220 + index * 50, 100, 8, 8),
+                           decide_button=lambda ui, frame: (1180, 640, 8, 8)),
+        ):
+            self.assertIs(self.tavern._pick_skill(ui, missing, 80), following)
+        self.assertEqual(taps, [(524, 104), (1184, 644)])
+
     def test_staff_highlight_tints_empty_slots_but_does_not_restore_spent_proposals(self):
         board = self.board
         frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)

@@ -91,9 +91,19 @@ def _confirm_card(ui, board):
 
 def _pick_skill(ui, board, percent):
     turn = board.turn
-    pick = choose_skill(turn, percent, board.cells, board.available, scores=board.scores)
+
+    def candidate(current):
+        return choose_skill(turn, percent, current.cells, current.available, scores=current.scores)
+
+    pick = candidate(board)
     if pick is None:
-        raise BattleError(f"无法核对酒馆第{turn}轮的可用角色技能")
+        # Proposals flip into view after the board itself is already readable.
+        def ready(frame):
+            current = _board_at(ui, frame, turn, "skills")
+            return current is not None and current.selected == board.selected and candidate(current) is not None
+
+        frame = ui.navigate(lambda _: None, ready, description=f"酒馆第{turn}轮可用角色技能", timeout=5)
+        pick = candidate(_require_board(ui, frame))
     if pick in LOWER_SCORE_SKILLS and (turn >= 3 or (turn == 2 and percent == 5)):
         ui.report(f"第{turn}轮上排加分技能已用完，改用可用的下排加分技能")
 

@@ -293,12 +293,13 @@ def _proposal(frame, index):
     chip = _pixels(frame, (x + 9, y + 1, 70, 74))
     if _cyan(chip).sum() >= 1100:
         return "selected"
-    # The badge bobs and squashes vertically, while the vivid label remains wide.
     blue, green, red = np.moveaxis(chip.astype(np.int16), -1, 0)
     # Exclude the pink top border, which also spans rooms with spent skills.
     pink = (red > 205) & (red > green + 110) & (blue > 32) & (blue < 164)
     pink = pink[10:]
-    if pink.sum() >= 200 and (pink.sum(axis=1) >= 30).any():
+    # During the flip the label narrows but still spans several dense rows.
+    # A thin horizontal glow or a narrow vertical streak is not a proposal.
+    if pink.sum() >= 200 and (pink.sum(axis=1) >= 12).sum() >= 7 and pink.any(axis=0).sum() >= 24:
         return "available"
     return None
 
