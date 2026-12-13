@@ -175,6 +175,17 @@ class VeryHardSweepTests(unittest.TestCase):
             "复刻高难首领（后篇）：预计消耗首领挑战券 30 张，扫荡券消耗 1 张，点击「击破1只」打开确认",
         ])
 
+    def test_front_boss_after_back_boss_uses_separate_verified_identity(self):
+        self.runner.event = SimpleNamespace(extras={"event_id": 10175})
+        detail = self.starlight_detail()
+        detail.items[3].text = "喧闹巨兔"
+        self.serve([self.map, detail], [detail, self.preview, self.result, self.result, detail, self.map],
+                   [72, 42, 282723, 282722])
+        report = self.task.sweep_current_part(self.runner, part="前篇", require_daily_counter=True,
+                                              previous_boss="纠葛的盆栽宝宝")
+        self.assertEqual(report, {"status": "complete", "swept": 1, "boss_name": "喧闹巨兔"})
+        self.assertEqual(self.clicks(), [(865, 236), "击破1只", "确认", "确认", "取消"])
+
     def test_missing_daily_count_still_blocks_same_boss_unverified_part_or_unknown_event(self):
         for event_id, part, previous_boss in ((10175, "后篇", "纠葛的盆栽宝宝"),
                                               (10175, "前篇", "喧闹巨兔"),

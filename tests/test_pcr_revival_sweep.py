@@ -399,6 +399,39 @@ class PCRRevivalSweepTest(unittest.TestCase):
             self.flow.settle_bulk({"1-1": 1})
         self.ui.click.assert_not_called()
 
+    def test_late_receipt_interrupts_scroll_and_never_clicks_the_underlying_sweep(self):
+        stale = Frame(("关卡一览", 470, 45), ("兰德索尔近郊1-2", 126, 180),
+                      ("困难", 224, 206), ("0/3", 460, 206))
+        receipt = Frame(("扫荡结果", 478, 42), ("扫荡完成！", 478, 203), ("合计获得报酬", 329, 266),
+                        ("报酬一览", 608, 416), ("确认", 477, 477), ("键扫荡", 819, 478),
+                        ("仅选择了今日无法挑战的", 148, 471), ("关卡一览", 470, 45))
+        settled = Frame(("关卡一览", 470, 45), ("兰德索尔近郊1-1", 124, 242),
+                        ("困难", 224, 270), ("0/3", 460, 270))
+        self.ui.capture.side_effect = [stale] * 4
+        self.flow.leave_bulk = Mock()
+
+        def wait(predicate, description, *, timeout, handle):
+            self.assertFalse(predicate(receipt))
+            handle(receipt)
+            self.assertTrue(predicate(settled))
+            return settled
+
+        self.ui.wait.side_effect = wait
+        self.flow.settle_bulk({"1-1": 3, "1-2": 3})
+        self.ui.click.assert_called_once_with(receipt.items[4])
+        self.ui.swipe.assert_called_once()
+        self.flow.leave_bulk.assert_called_once_with()
+
+    def test_transient_list_before_receipt_is_not_scrolled_or_accepted(self):
+        stale = Frame(("关卡一览", 470, 45), ("活动关卡H-1", 160, 160), ("0/3", 460, 181))
+        receipt = Frame(("扫荡结果", 478, 42), ("确认", 477, 477))
+        self.ui.capture.side_effect = [stale, receipt, stale]
+        self.flow.leave_bulk = Mock()
+        self.flow.settle_bulk({"1-1": 3})
+        self.ui.click.assert_called_once_with(receipt.items[1])
+        self.ui.swipe.assert_not_called()
+        self.flow.leave_bulk.assert_called_once_with()
+
     def test_bulk_return_to_map_only_reopens_list_to_verify_counts(self):
         receipt = Frame(("扫荡结果", 475, 45), ("跳过", 485, 475))
         map_frame = Frame(("扫荡", 919, 151))

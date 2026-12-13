@@ -25,7 +25,10 @@ UNVERIFIED_INDIVIDUAL_TASKS = frozenset({
     "adventure_daily", "quick_clean", "shop_buy",
 })
 URL_CREDENTIALS = re.compile(r"(://)[^\s/\\@]+@")
-SWEEP_LOG_PREFIXES = ("[剧情活动] 复刻批量扫荡：", "[剧情活动] 复刻高难首领（")
+SWEEP_LOG_PREFIXES = (
+    "[剧情活动] 复刻批量扫荡：", "[剧情活动] 复刻高难首领（",
+    "[剧情活动] 剧情困难扫荡：", "[剧情活动] 一键扫荡 活动关卡H-",
+)
 
 
 def _python_path(game: GameConfig) -> Path:

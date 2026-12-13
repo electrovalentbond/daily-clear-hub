@@ -99,6 +99,15 @@ class CampaignStoryTest(unittest.TestCase):
         self.robot.frames = frames
         return self.task.stories()
 
+    def test_story_sweep_repairs_only_an_enabled_truncated_selector_button(self):
+        for title, enabled in (("关卡一览", True), ("关卡一览", False), ("扫荡结果", True)):
+            with self.subTest(title=title, enabled=enabled):
+                screen = Screen((title, 478, 42), ("键扫荡", 819, 478))
+                screen.blue_button = Mock(return_value=enabled)
+                observed = self.task.ui.observe(screen)
+                expected = "一键扫荡" if enabled and title == "关卡一览" else "键扫荡"
+                self.assertEqual(observed.items[1].text, expected)
+
     def test_never_probes_outside_an_unread_chapter(self):
         self.assertFalse(self.task.story_dialog(self.movie))
         self.assertEqual(self.play([self.read, self.movie, self.movie, self.movie]), [False] * 4)

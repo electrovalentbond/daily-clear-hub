@@ -172,6 +172,10 @@ def sweep_count(screen):
     return None, None
 
 
+def bulk_receipt(screen):
+    return sweep_result(screen) or screen.find("获得道具", BULK_TITLE, exact=True)
+
+
 def bulk_stage_text(item):
     return normalized(item.text).replace("–", "-").replace("—", "-").upper()
 
@@ -236,9 +240,15 @@ class MapHardSweep:
             timeout=12,
         )
 
-    def bulk_list(self):
-        return self.ui.wait(lambda frame: frame.find(BULK_LIST, BULK_TITLE, exact=True)
-                            and not frame.find("未勾选任何关卡|正在进行数据连接"), "复刻困难扫荡列表", timeout=8)
+    def bulk_list(self, *, on_overlay=None):
+        def ready(frame):
+            return (frame.find(BULK_LIST, BULK_TITLE, exact=True)
+                    and not bulk_receipt(frame)
+                    and not frame.find(UNSAFE_PROMPT, (180, 80, 800, 460))
+                    and not frame.find("正在.*连接|加载中|下载中")
+                    and (on_overlay is not None or not frame.find("未勾选任何关卡")))
+
+        return self.ui.wait(ready, "复刻困难扫荡列表", timeout=12, handle=on_overlay)
 
     def click_bulk_entry(self, screen, *, offset=11):
         button = screen.find("扫荡", BULK_ENTRANCE, exact=True)
@@ -286,7 +296,7 @@ class MapHardSweep:
             counter = self.ui.read_region(screen, region, classify=False).find(BULK_ATTEMPTS, region, exact=True)
         return int(re.fullmatch(BULK_ATTEMPTS, normalized(counter.text))[1]) if counter else None
 
-    def bulk_counts(self, screen, wanted=HARD_MAP_STAGES, *, selection=None):
+    def bulk_counts(self, screen, wanted=HARD_MAP_STAGES, *, selection=None, on_overlay=None):
         # The selector remembers its scroll position. Scan overlapping frames
         # and reverse direction when an endpoint stops moving.
         observed = {}
@@ -333,7 +343,7 @@ class MapHardSweep:
                 # Scroll by less than the viewport height minus one complete row.
                 first, last = (345, 220) if direction < 0 else (220, 345)
                 self.ui.swipe((700, first), (700, last))
-                screen = self.bulk_list()
+                screen = self.bulk_list(on_overlay=on_overlay)
         return observed
 
     def open_bulk_from_hard(self):
@@ -487,38 +497,60 @@ class MapHardSweep:
 
     def settle_bulk(self, plan):
         saw_receipt = False
-        for _ in range(40):
-            self.runner.check_deadline()
-            screen = self.ui.capture()
+
+        def handle_overlay(screen):
+            nonlocal saw_receipt
             if screen.find(UNSAFE_PROMPT, (180, 80, 800, 460)):
                 self.ui.expect_click("取消|关闭", (200, 300, 800, 525), exact=True)
                 raise EventUIError("复刻批量扫荡遇到资源恢复提示")
-            if sweep_result(screen) or screen.find("获得道具", BULK_TITLE, exact=True):
+            if bulk_receipt(screen):
+                if not saw_receipt:
+                    self.runner.log("复刻批量扫荡：已看到扫荡结果，继续核对剩余次数")
                 saw_receipt = True
                 self.dismiss_sweep_result(screen)
-            elif screen.find("限定商店|限时商店", (200, 115, 800, 320)):
+                return True
+            if screen.find("限定商店|限时商店", (200, 115, 800, 320)):
                 self.ui.expect_click("取消|关闭", (200, 300, 800, 525), exact=True)
-            else:
+                return True
+            return False
+
+        # A stale selector may appear between submission and the result animation.
+        # Do not scroll it immediately. A late receipt can also interrupt a page turn.
+        stable_lists = 0
+        for _ in range(40):
+            self.runner.check_deadline()
+            screen = self.ui.capture()
+            if handle_overlay(screen) or screen.find("正在.*连接|加载中|下载中"):
+                stable_lists = 0
+                time.sleep(.5)
+                continue
+            if not screen.find(BULK_LIST, BULK_TITLE, exact=True):
+                stable_lists = 0
                 if (saw_receipt and event_layout(screen) == "map" and self.on_hard_tab(screen)
                         and self.click_bulk_entry(screen)):
-                    screen = self.bulk_list()
-                if screen.find(BULK_LIST, BULK_TITLE, exact=True):
-                    found = self.bulk_counts(screen, plan.keys())
-                    unresolved = [stage for stage in sorted(plan) if stage not in found or found[stage][1] != 0]
-                    if not unresolved:
-                        self.ui.save("revival_bulk_settled", screen)
-                        self.leave_bulk()
-                        return
-                    if saw_receipt:
-                        # The legacy selector greys out exhausted rows and may
-                        # hide their labels. Verify from the details without sweeping again.
-                        self.leave_bulk()
-                        for stage in unresolved:
-                            detail = self.stage(stage)
-                            if detail is None or self.remaining(detail, stage) != 0:
-                                raise EventUIError(f"复刻批量扫荡后未核实困难 {stage} 次数，不再重复扫荡")
-                            self.leave_stage(stage)
-                        return
+                    screen = self.bulk_list(on_overlay=handle_overlay)
+                else:
+                    time.sleep(.5)
+                    continue
+            stable_lists += 1
+            if not saw_receipt and stable_lists < 4:
+                time.sleep(.5)
+                continue
+            found = self.bulk_counts(screen, plan.keys(), on_overlay=handle_overlay)
+            unresolved = [stage for stage in sorted(plan) if stage not in found or found[stage][1] != 0]
+            if not unresolved:
+                self.ui.save("revival_bulk_settled", screen)
+                self.leave_bulk()
+                return
+            if saw_receipt:
+                # Exhausted rows may be greyed out. Only read their details.
+                self.leave_bulk()
+                for stage in unresolved:
+                    detail = self.stage(stage)
+                    if detail is None or self.remaining(detail, stage) != 0:
+                        raise EventUIError(f"复刻批量扫荡后未核实困难 {stage} 次数，不再重复扫荡")
+                    self.leave_stage(stage)
+                return
             time.sleep(.5)
         raise EventUIError("复刻批量扫荡提交后未核实关卡次数，不再重复扫荡")
 

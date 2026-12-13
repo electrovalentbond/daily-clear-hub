@@ -33,7 +33,10 @@ class AutoMasRevivalEventOnce(RevivalEventOnce):
 
         def sweep_part(part, previous):
             self.report_progress(f"复刻{part} · 困难关卡扫荡")
+            self.log(f"复刻批量扫荡：开始核对{part}困难关卡")
             hard = sweep_map_part(self)
+            if hard["status"] == "already_complete":
+                self.log(f"复刻批量扫荡：{part}困难关卡今日次数已用完")
             self.report_progress(f"复刻{part} · 非常困难首领扫荡")
             earlier = next((report["parts"]["高难"] for report in previous.values()
                             if report["parts"]["高难"].get("swept")), None)

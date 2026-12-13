@@ -27,6 +27,11 @@ class CampaignEventUI(EventUI):
         title = screen.find("报酬党换", EXCHANGE_TITLE, exact=True)
         if title:
             title.text = "报酬兑换"
+        # RapidOCR sometimes drops the leading horizontal stroke of 一键.
+        if screen.find("关卡一览", (300, 0, 700, 70), exact=True):
+            button = screen.find("键扫荡", (700, 440, 920, 520), exact=True)
+            if button and screen.blue_button(button):
+                button.text = "一键扫荡"
         return screen
 
     def number(self, screen, roi):
@@ -74,6 +79,18 @@ class AutoMasCampaignClean(CampaignClean):
 
     def entry_dialog(self, screen):
         return recover_exchange_receipt(self, screen) or super().entry_dialog(screen)
+
+    def sweep(self, hard=True):
+        if not hard:
+            return super().sweep(hard=False)
+        self.log("剧情困难扫荡：开始核对 H-1～H-3")
+        result = super().sweep(hard=True)
+        if result is False:
+            reason = self.report["pending"][-1] if self.report["pending"] else "未完成"
+            self.log(f"剧情困难扫荡：{reason}")
+        else:
+            self.log("剧情困难扫荡：已核实今日次数用完")
+        return result
 
     def stories(self):
         self._reading_stories = True

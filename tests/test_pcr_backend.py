@@ -138,7 +138,12 @@ class TestPCRBackend(unittest.TestCase):
         messages = []
         diagnostic = "[剧情活动] 复刻批量扫荡：列表只核实到 3/5 个困难关卡的剩余次数，改为逐关扫荡"
         boss = "[剧情活动] 复刻高难首领（前篇）：高难首领详情未识别到单次扫荡按钮"
-        run_pcr(self.game, self.runner(extra_output=f"{diagnostic}\r\n{boss}\r\n"), log=messages.append)
+        story = "[剧情活动] 剧情困难扫荡：开始核对 H-1～H-3"
+        counts = "[剧情活动] 一键扫荡 活动关卡H-1 × 3"
+        output = "\r\n".join((diagnostic, boss, story, counts, ""))
+        run_pcr(self.game, self.runner(extra_output=output), log=messages.append)
+        self.assertEqual(messages.count(f"pcr-script 输出：{story}"), 1)
+        self.assertEqual(messages.count(f"pcr-script 输出：{counts}"), 1)
         self.assertEqual(messages.count(f"pcr-script 输出：{diagnostic}"), 1)
         self.assertEqual(messages.count(f"pcr-script 输出：{boss}"), 1)
         self.assertIn("  schedule  complete", messages)
