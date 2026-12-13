@@ -13,7 +13,10 @@ from .client_update import server_maintenance_visible
 IMAGES = Path(__file__).with_name("images")
 SCENE_WIDTH = 1280
 SCENE_HEIGHT = 720
-SCENE_WIDTH_TOLERANCE = 5
+MIN_SCENE_WIDTH = 1262
+MAX_SCENE_WIDTH = 1285
+NETWORK_RETRY_INTERVAL = 3
+NETWORK_RETRY_LIMIT = 5
 HOME_NAV = (84, 615, 94, 94)
 QUEST_NAV = (762, 615, 102, 94)
 ADVENTURES_TITLE = (90, 7, 145, 60)
@@ -88,9 +91,16 @@ class ClickRetry:
         self._seen_at = 0
         self._retry_at = 0
         self._interrupted = False
+        self._network_retries = ui.network_retries
 
     def step(self, button):
-        now = monotonic()
+        now = self.ui.task_time()
+        if self._network_retries != self.ui.network_retries:
+            # The game retries the pending request itself. Never re-submit it.
+            self._network_retries = self.ui.network_retries
+            self._button = None
+            if self.submit and self.clicks:
+                self._interrupted = True
         if button != self._button:
             if self.submit and self.clicks:
                 self._interrupted = True
@@ -105,7 +115,7 @@ class ClickRetry:
         if not self.ui._click(x + w // 2 + dx, y + h // 2 + dy, submit=self.submit):
             return False
         self.clicks += 1
-        self._retry_at = monotonic() + (SUBMIT_RETRY_SECONDS if self.submit else CLICK_RETRY_SECONDS)
+        self._retry_at = self.ui.task_time() + (SUBMIT_RETRY_SECONDS if self.submit else CLICK_RETRY_SECONDS)
         return True
 
 
@@ -118,28 +128,70 @@ class BattleUI:
         self.task_popup_button = None
         self._native_width = SCENE_WIDTH
         self._next_input_at = 0
+        self.network_retries = 0
+        self._network_wait = 0.0
         self._overlay_click = ClickRetry(self)
         self._disassembly_click = ClickRetry(self, submit=True)
         self._disassembly_clear_since = None
         self._disassembly_submitted_at = None
         self._disassembly_receipt_dismissed = False
 
-    def capture(self, *, raw=False):
+    def _capture_frame(self):
         park_cursor = getattr(self.device, "park_cursor", None)
         if park_cursor is not None and park_cursor() is True:
             sleep(0.2)
         frame = self.device.screenshot()
         if not isinstance(frame, np.ndarray):
-            return frame
+            return frame, frame, None
         height, width = frame.shape[:2]
-        if height != SCENE_HEIGHT or abs(width - SCENE_WIDTH) > SCENE_WIDTH_TOLERANCE:
+        if height != SCENE_HEIGHT or not MIN_SCENE_WIDTH <= width <= MAX_SCENE_WIDTH:
             raise BattleError(f"实际客户区截图为 {width}×{height}", status="resolution")
         self._native_width = width
         scene = frame if width == SCENE_WIDTH else cv2.resize(frame, (SCENE_WIDTH, SCENE_HEIGHT))
-        if self._session_expired(scene):
+        system = self.find_bright("common_session_title", scene, region=SESSION_TITLE)
+        if system and self._session_expired(scene):
             raise SessionExpired(frame)
         if server_maintenance_visible(self, scene):
             raise ServerMaintenance()
+        return frame, scene, self._network_button(scene) if system else None
+
+    def _network_button(self, scene):
+        # 通信 is shared by the timeout and connection-error messages.
+        if not self.find_bright("common_network_communication", scene, region=(320, 260, 580, 160)):
+            return None
+        button = self.find("common_network_retry", scene, region=(500, 590, 280, 100))
+        if button:
+            x, y, w, h = button
+            blue, green, red = cv2.split(scene[y:y + h, x:x + w])
+            if ((red > 225) & (green > 153) & (blue < 88)).mean() >= .60:
+                return button
+        return None
+
+    def task_time(self):
+        """Exclude time spent handling network dialogs from the interrupted step."""
+        return monotonic() - self._network_wait
+
+    def capture(self, *, raw=False, recover_network=True):
+        frame, scene, retry = self._capture_frame()
+        if retry and recover_network:
+            started = monotonic()
+            attempts = 0
+            next_retry = started
+            while retry:
+                now = monotonic()
+                if now >= next_retry:
+                    if attempts >= NETWORK_RETRY_LIMIT:
+                        raise BattleError("网络连接连续重试后仍未恢复", status="blocked")
+                    x, y, w, h = retry
+                    if self._click(x + w // 2, y + h // 2, submit=False):
+                        attempts += 1
+                        self.network_retries += 1
+                        next_retry = monotonic() + NETWORK_RETRY_INTERVAL
+                        self.report(f"网络连接异常，已点击重试（第 {attempts} 次）")
+                sleep(.25)
+                frame, scene, retry = self._capture_frame()
+            self._network_wait += monotonic() - started
+            self.report("网络弹窗已关闭，继续当前任务")
         return frame if raw else scene
 
     def _native_x(self, x):
@@ -147,8 +199,6 @@ class BattleUI:
         return min(self._native_width - 1, max(0, int((x + 0.5) * self._native_width / SCENE_WIDTH)))
 
     def _session_expired(self, frame):
-        if not self.find_bright("common_session_title", frame, region=SESSION_TITLE):
-            return False
         body = self.find_bright("common_session_body", frame, region=SESSION_BODY)
         if not body:
             return False
@@ -185,8 +235,8 @@ class BattleUI:
 
     def wait(self, names, *, timeout=12, region=None, threshold=0.90):
         names = (names,) if isinstance(names, str) else names
-        deadline = monotonic() + timeout
-        while monotonic() < deadline:
+        deadline = self.task_time() + timeout
+        while self.task_time() < deadline:
             frame = self.capture()
             if self.close_overlays(frame):
                 deadline = self._disassembly_deadline(deadline)
@@ -200,8 +250,8 @@ class BattleUI:
 
     def read_scene(self):
         """Read the game scene after any recognized foreground popup is handled."""
-        deadline = monotonic() + DISASSEMBLY_REWARD_WINDOW + 3
-        while monotonic() < deadline:
+        deadline = self.task_time() + DISASSEMBLY_REWARD_WINDOW + 3
+        while self.task_time() < deadline:
             frame = self.capture()
             if not self.close_overlays(frame):
                 return frame
@@ -219,12 +269,12 @@ class BattleUI:
     def navigate(self, find_button, arrived, *, description, timeout=15,
                  offsets=((0, 0),), submit=False, dismiss_popups=True):
         """Wait for a stable control or destination, retrying only on the verified source."""
-        deadline = monotonic() + timeout
+        deadline = self.task_time() + timeout
         click = ClickRetry(self, submit=submit, offsets=offsets)
         arrival_since = None
-        while monotonic() < deadline:
+        while self.task_time() < deadline:
             frame = self.capture()
-            now = monotonic()
+            now = self.task_time()
             covered = self.close_overlays(frame) if dismiss_popups else self._close_disassembly(frame)
             if covered:
                 deadline = self._disassembly_deadline(deadline)
@@ -304,7 +354,7 @@ class BattleUI:
 
     def _recent_disassembly_result(self, frame):
         started = self._disassembly_submitted_at
-        if started is not None and monotonic() - started < DISASSEMBLY_REWARD_WINDOW:
+        if started is not None and self.task_time() - started < DISASSEMBLY_REWARD_WINDOW:
             return self.disassembly_result(frame)
         return None
 
@@ -321,14 +371,14 @@ class BattleUI:
         if self.disassembly_visible(frame):
             self._disassembly_clear_since = None
             if self._disassembly_submitted_at is not None:
-                if monotonic() - self._disassembly_submitted_at >= DISASSEMBLY_CONFIRM_TIMEOUT:
+                if self.task_time() - self._disassembly_submitted_at >= DISASSEMBLY_CONFIRM_TIMEOUT:
                     raise BattleError("已确认装备自动分解，未能核实结算", status="blocked")
                 return True
             confirm = self.disassembly_confirm(frame)
             if confirm:
                 self._overlay_click.step(None)
                 if self._disassembly_click.step(confirm):
-                    self._disassembly_submitted_at = monotonic()
+                    self._disassembly_submitted_at = self.task_time()
                     self.report("已按游戏现有自动分解设置确认装备分解")
                 return True
             self._disassembly_click.step(None)
@@ -343,7 +393,7 @@ class BattleUI:
             return True
         if self._disassembly_click.clicks:
             self._overlay_click.step(None)
-            now = monotonic()
+            now = self.task_time()
             if self._disassembly_clear_since is None:
                 self._disassembly_clear_since = now
             if now - self._disassembly_clear_since < SCENE_STABLE_SECONDS:
@@ -438,13 +488,13 @@ class BattleUI:
                 or self.find_bright("common_back", frame, region=BACK_BUTTON))
 
     def home(self):
-        deadline = monotonic() + 40
+        deadline = self.task_time() + 40
         last_prompt = None
         click = ClickRetry(self)
         home_seen_at = None
-        while monotonic() < deadline:
+        while self.task_time() < deadline:
             frame = self.capture()
-            now = monotonic()
+            now = self.task_time()
             if self.battle_task and self._close_disassembly(frame):
                 deadline = self._disassembly_deadline(deadline)
                 home_seen_at = None
@@ -496,8 +546,8 @@ class BattleUI:
         """Enable battle controls and dismiss verified settlement screens."""
         if start is not None:
             self.navigate(start, self._battle_visible, description="战斗入场", timeout=30, submit=True)
-        deadline = monotonic() + 240
-        entry_deadline = monotonic() + 30
+        deadline = self.task_time() + 240
+        entry_deadline = self.task_time() + 30
         controls_seen = False
         cleared = False
         defeated = False
@@ -505,7 +555,7 @@ class BattleUI:
         controls = {name: ClickRetry(self) for name in ("auto", "speed")}
         returned_since = None
 
-        while monotonic() < deadline:
+        while self.task_time() < deadline:
             frame = self.capture()
             try:
                 covered = self.close_overlays(frame)
@@ -526,7 +576,7 @@ class BattleUI:
             box = None
             failed = self.find("common_failed", frame, region=RESULT_TITLE, threshold=0.86)
             if failed and not defeated:
-                deadline = min(deadline, monotonic() + 12)
+                deadline = min(deadline, self.task_time() + 12)
                 defeated = True
                 self._disassembly_progress()
             if self.find_bright("common_claim_next", frame, region=CLAIM_NEXT, threshold=0.85):
@@ -544,7 +594,7 @@ class BattleUI:
                     self._disassembly_progress()
                 cleared = True
             elif cleared and (self._navigation_visible(frame) or (return_to and self.find(return_to, frame))):
-                now = monotonic()
+                now = self.task_time()
                 if returned_since is None:
                     returned_since = now
                 elif now - returned_since >= SCENE_STABLE_SECONDS:
@@ -561,7 +611,7 @@ class BattleUI:
                 for name, x in (("auto", 898), ("speed", 1034)):
                     target = self.find(f"common_{name}_off", frame, region=(x, 653, 150, 51))
                     controls[name].step(target)
-            elif not (controls_seen or cleared or defeated) and monotonic() > entry_deadline:
+            elif not (controls_seen or cleared or defeated) and self.task_time() > entry_deadline:
                 raise BattleError("未识别到战斗界面或结算画面")
             returned_since = None
             try:

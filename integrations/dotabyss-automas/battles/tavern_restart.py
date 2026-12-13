@@ -99,9 +99,9 @@ def _close_game(ui, hwnd):
     # the client finish saving and show its own exit confirmation if needed.
     if not _request_close(hwnd) and _window_exists(hwnd):
         raise BattleError("Windows 未接受酒馆游戏窗口的关闭请求", status="window")
-    deadline = monotonic() + EXIT_TIMEOUT
+    deadline = ui.task_time() + EXIT_TIMEOUT
     confirm = ClickRetry(ui, submit=True)
-    while monotonic() < deadline and _window_exists(hwnd):
+    while ui.task_time() < deadline and _window_exists(hwnd):
         try:
             # Navigation helpers cancel this dialog during normal daily tasks.
             button = _exit_button(ui, ui.capture())

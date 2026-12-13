@@ -1,6 +1,6 @@
 """Complete the available faction quests using their free challenge counts."""
 
-from time import monotonic, sleep
+from time import sleep
 
 import numpy as np
 
@@ -72,8 +72,8 @@ def _card(ui, frame, center):
 
 
 def _cards(ui, *, changed=None):
-    deadline = monotonic() + 15
-    while monotonic() < deadline:
+    deadline = ui.task_time() + 15
+    while ui.task_time() < deadline:
         frame = ui.capture()
         if ui.close_overlays(frame):
             continue

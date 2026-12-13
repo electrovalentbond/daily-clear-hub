@@ -1,6 +1,6 @@
 """Complete free Interception encounters and an available Great Calamity."""
 
-from time import monotonic, sleep
+from time import sleep
 
 from .common import ADVENTURES_TITLE, REWARD_TAP, BattleError
 
@@ -70,8 +70,8 @@ def _return_to_map(ui):
 
 
 def _available(ui, handled):
-    deadline = monotonic() + 15
-    while monotonic() < deadline:
+    deadline = ui.task_time() + 15
+    while ui.task_time() < deadline:
         frame = ui.capture()
         if ui.close_overlays(frame):
             continue

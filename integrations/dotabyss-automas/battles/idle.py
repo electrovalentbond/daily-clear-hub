@@ -1,6 +1,6 @@
 """Collect the town's accumulated exploration rewards."""
 
-from time import monotonic, sleep
+from time import sleep
 
 from .common import CLAIM_NEXT, REWARD_TAP, BattleError, ClickRetry
 
@@ -34,16 +34,16 @@ def _idle_receipt(ui, frame, *, acknowledged):
 
 
 def _collect_reward(ui, initial=None, source_box=None):
-    started = monotonic()
+    started = ui.task_time()
     home_since = None
     claimed = False
     open_chest = ClickRetry(ui, submit=True)
     dismantle = ClickRetry(ui, submit=True)
     dismiss = ClickRetry(ui)
 
-    while monotonic() < started + 35:
+    while ui.task_time() < started + 35:
         frame = ui.capture()
-        now = monotonic()
+        now = ui.task_time()
         chest_target = dismantle_target = dismiss_target = None
         if ui.disassembly_visible(frame):
             home_since = None
@@ -91,8 +91,8 @@ def run(ui):  # 领取当前已经累积的挂机奖励。
     if _idle_receipt(ui, ui.capture(), acknowledged=False):  # 中断后可直接处理上一轮结算。
         return _collect_reward(ui)
     ui.home()  # 宝箱点击限于已确认的主城。
-    deadline = monotonic() + 5
-    while monotonic() < deadline:
+    deadline = ui.task_time() + 5
+    while ui.task_time() < deadline:
         frame = ui.capture()
         if ui.home_visible(frame):
             initial, chest = _chest(ui, frame)

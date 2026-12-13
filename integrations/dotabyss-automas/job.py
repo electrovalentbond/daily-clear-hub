@@ -59,7 +59,7 @@ def save_failure_frame(task, ui, report, *, frame=None):
 
     path = Path(gettempdir()) / "daily-clear-dotabyss" / f"{task}.png"
     try:
-        wrote, image = cv2.imencode(".png", ui.capture(raw=True) if frame is None else frame)
+        wrote, image = cv2.imencode(".png", ui.capture(raw=True, recover_network=False) if frame is None else frame)
         if wrote:
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(image.tobytes())

@@ -30,7 +30,7 @@ class TestDotAbyssInterception(unittest.TestCase):
         detail[137:137 + height, 650:650 + width] = heading
         target = interception.SLOTS[1]
 
-        for width in (1275, 1280, 1285):
+        for width in (1262, 1275, 1280, 1285):
             with self.subTest(width=width):
                 frame = cv2.resize(original, (width, 720))
                 taps = []
@@ -48,7 +48,7 @@ class TestDotAbyssInterception(unittest.TestCase):
                 ui = common.BattleUI(SimpleNamespace(screenshot=lambda: frame, click=tap))
                 with (
                     patch.multiple(common, monotonic=lambda: elapsed, sleep=advance),
-                    patch.multiple(interception, monotonic=lambda: elapsed, sleep=advance),
+                    patch.object(interception, "sleep", advance),
                 ):
                     self.assertEqual(interception._available(ui, set()), (list(interception.SLOTS), None))
                     interception._open_detail(ui, target)
@@ -65,7 +65,7 @@ class TestDotAbyssInterception(unittest.TestCase):
         left, top = x - width // 2, y - height // 2
         original[top:top + height, left:left + width] = plus
         ui = common.BattleUI(SimpleNamespace(screenshot=lambda: original))
-        with patch.multiple(interception, monotonic=lambda: elapsed, sleep=advance):
+        with patch.object(interception, "sleep", advance):
             self.assertEqual(interception._available(ui, set()), ([interception.SLOTS[0], interception.SLOTS[2]], None))
 
 

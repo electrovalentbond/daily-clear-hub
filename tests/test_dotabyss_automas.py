@@ -484,7 +484,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         ui.swipe(450, 300, 910, 300, 1050)
         device.swipe.assert_called_once_with(448, 300, 906, 300, 1050)
 
-        for width, height in ((1274, 720), (1280, 719), (1920, 1080)):
+        for width, height in ((1261, 720), (1286, 720), (1280, 719), (1920, 1080)):
             with self.subTest(width=width, height=height):
                 device.screenshot.return_value = np.zeros((height, width, 3), dtype=np.uint8)
                 with self.assertRaises(common.BattleError) as error:
@@ -1117,7 +1117,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         device.screenshot.side_effect = lambda: dismantle if device.click.call_count and elapsed < 10 else home
         with (
             patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance),
-            patch.object(idle, "monotonic", lambda: elapsed), patch.object(idle, "sleep", advance),
+            patch.object(idle, "sleep", advance),
         ):
             self.assertEqual(idle.run(common.BattleUI(device)), "done")
 
@@ -1202,7 +1202,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 device.click.side_effect = click
                 with (
                     patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", clock_step),
-                    patch.object(claims, "monotonic", lambda: elapsed), patch.object(claims, "sleep", clock_step),
+                    patch.object(claims, "sleep", clock_step),
                 ):
                     ui = common.BattleUI(device)
                     if item_changed:
@@ -1346,7 +1346,6 @@ class TestDotAbyssAutoMas(unittest.TestCase):
 
                 with (
                     patch.object(common, "monotonic", lambda: elapsed), patch.object(common, "sleep", advance),
-                    patch.object(free_pack, "monotonic", lambda: elapsed),
                     patch.object(free_pack, "_open_daily_packs", return_value=frame),
                 ):
                     ui = common.BattleUI(device)

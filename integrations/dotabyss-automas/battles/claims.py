@@ -1,6 +1,6 @@
 """Claim the Japanese client's gift box and mission rewards from verified screens."""
 
-from time import monotonic, sleep
+from time import sleep
 
 import cv2
 import numpy as np
@@ -183,11 +183,11 @@ def _open_from_home(ui, controls, template, region, description):
 
 
 def _claim_result(ui, controls, description, proof):
-    started = monotonic()
+    started = ui.task_time()
     disabled_since = None
     submit = ClickRetry(ui, submit=True)
     before = None
-    while monotonic() < started + 12:
+    while ui.task_time() < started + 12:
         frame = ui.capture()
         if ui.close_overlays(frame):
             disabled_since = None
@@ -207,7 +207,7 @@ def _claim_result(ui, controls, description, proof):
         else:
             submit.step(button if button and before is not None and proof(frame) == before else None)
         if panel and panel[1] is None:
-            now = monotonic()
+            now = ui.task_time()
             if disabled_since is None:
                 disabled_since = now
             elif now - disabled_since >= 1.25:

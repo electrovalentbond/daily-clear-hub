@@ -1,7 +1,5 @@
 """Claim the daily 0 DMM-point pack using the shop's visible labels."""
 
-from time import monotonic
-
 import numpy as np
 
 from .common import BattleError
@@ -100,7 +98,7 @@ def _wait_for_daily_offers(ui, frame):
                 absent_since = None
                 return _remaining(ui, frame, card) in (0, 1)
             if _no_free_offer(ui, frame):
-                now = monotonic()
+                now = ui.task_time()
                 if absent_since is None:
                     absent_since = now
                 return now - absent_since >= 1.5
