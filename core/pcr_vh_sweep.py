@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import cv2
+
 from pcrscript.game_ui.event_layout import event_layout, legacy_hub
 from pcrscript.game_ui.screen import EventUIError, normalized
 from pcrscript.tasks import BaseTask
@@ -18,6 +20,7 @@ BOSS_TICKET_COST = 30
 VH_BADGE = (170, 22, 425, 72)
 BOSS_PANE = (675, 135, 940, 307)
 MAP_BOSS_LABELS = (0, 120, 960, 380)
+LOCKED_VH = object()
 TICKET_BEFORE = (831, 412, 875, 439)
 TICKET_AFTER = (884, 412, 928, 439)
 SWEEP_TICKETS = (795, 318, 855, 345)
@@ -162,6 +165,33 @@ def revival_page(screen):
     return not (boss_detail(screen) or confirmation(screen) or result(screen)) and event_layout(screen) == "map"
 
 
+def locked_vh_node(screen):
+    """A gold padlock replaces the actionable VH sprite on the hard map."""
+    label = high_confidence(screen, VH, MAP_BOSS_LABELS)
+    image = getattr(screen, "image", None)
+    if label is None or image is None or not revival_page(screen) or legacy_hub(screen):
+        return False
+    x, y = label.center
+    # Anchor to the difficulty badge, since the two maps can scroll independently.
+    chip = image[y - 58:y - 12, max(0, x - 26):x + 26]
+    if chip.shape[:2] != (46, 52):
+        return False
+    blue, green, red = chip.astype("int16").transpose(2, 0, 1)
+    gold = (red >= 145) & (red > green + 10) & (green > blue + 40)
+    # Require both the body and a dark keyhole in its lower centre. The
+    # appearance ribbon and stage stars also have gold pixels near the label.
+    for left, top, width, height, area in cv2.connectedComponentsWithStats(gold.astype("uint8"))[2][1:]:
+        if not (33 <= width <= 43 and 30 <= height <= 42 and 540 <= area <= 930):
+            continue
+        cx, cy = left + width // 2, top + height - 14
+        centre = chip[cy - 5:cy + 6, cx - 3:cx + 3]
+        if ((centre.max(axis=2) < 85).mean() >= .60
+                and gold[cy - 5:cy + 5, cx - 11:cx - 5].mean() >= .80
+                and gold[cy - 5:cy + 5, cx + 5:cx + 11].mean() >= .80):
+            return True
+    return False
+
+
 def close_detail(ui, screen):
     cancel = high_confidence(screen, "取消", (550, 425, 775, 510))
     if not cancel:
@@ -199,6 +229,8 @@ class SweepVeryHardBoss(BaseTask):
         screen = hard.open_hard()
         if not revival_page(screen) or legacy_hub(screen):
             raise EventUIError("未核实复刻困难地图")
+        if locked_vh_node(screen):
+            return LOCKED_VH
         if name := high_confidence(screen, VH, MAP_BOSS_LABELS):
             x, y = name.center
             appearance = high_confidence(
@@ -213,7 +245,10 @@ class SweepVeryHardBoss(BaseTask):
 
     @staticmethod
     def wait_detail(ui):
-        screen = ui.wait(boss_detail, "打开复刻高难首领详情", timeout=12)
+        # A map transition may finish drawing the lock only after tapping.
+        screen = ui.wait(lambda s: boss_detail(s) or locked_vh_node(s), "打开复刻高难首领详情", timeout=12)
+        if not boss_detail(screen):
+            return LOCKED_VH
         badge = high_confidence(screen, VH, VH_BADGE)
         if not badge:
             badge = high_confidence(ui.read_region(screen, VH_BADGE), VH, VH_BADGE)
@@ -284,6 +319,8 @@ class SweepVeryHardBoss(BaseTask):
                 return {"status": "unavailable", "reason": "当前复刻页面未发现高难首领"}
             button = None
             for attempt in range(2):
+                if screen is LOCKED_VH:
+                    return {"status": "unavailable", "reason": "地图高难首领显示金锁，当前不可挑战，跳过本篇首领"}
                 remaining = remaining_today(screen, ui)
                 boss_name = verified_split_boss(runner, screen, part)
                 if remaining == 0:

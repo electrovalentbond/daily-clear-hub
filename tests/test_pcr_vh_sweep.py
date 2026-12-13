@@ -96,6 +96,58 @@ class VeryHardSweepTests(unittest.TestCase):
         self.ui.swipe.assert_called_once()
         self.map_flow.assert_not_called()
 
+    def locked_map(self, x=865, y=296):
+        self.map.items[1].center = (x, y)
+        image = np.full((540, 960, 3), (170, 40, 110), dtype=np.uint8)
+        gold = (100, 185, 230)
+        image[y - 44:y - 26, x - 19:x + 19] = gold
+        image[y - 26:y - 17, x - 9:x + 9] = gold
+        image[y - 52:y - 44, x - 8:x + 8] = gold
+        image[y - 49:y - 44, x - 5:x + 5] = (170, 40, 110)
+        image[y - 36:y - 23, x - 4:x + 4] = (25, 40, 45)
+        self.map.image = image
+        return self.map
+
+    def test_locked_map_boss_skips_without_spending_and_checks_other_part(self):
+        locked = self.locked_map()
+        self.serve([locked, self.list, self.detail],
+                   [self.detail, self.preview, self.result, self.result, self.detail, self.hub],
+                   [178, 148, 27])
+
+        def run_both(_runner, action):
+            reports = {"后篇": action("后篇", {})}
+            self.assertEqual(reports["后篇"]["status"], "unavailable")
+            self.assertIn("金锁", reports["后篇"]["reason"])
+            self.ui.click.assert_not_called()
+            self.ui.number.assert_not_called()
+            reports["前篇"] = action("前篇", reports)
+            return reports
+
+        self.run_in_parts.side_effect = run_both
+        report = self.task.run()
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["swept"], 1)
+        self.assertEqual(self.clicks(), ["高难", "击败1只", "确认", "确认", "取消"])
+
+    def test_lock_follows_shifted_badge_and_requires_a_keyhole(self):
+        screen = self.locked_map(355, 273)
+        self.assertTrue(self.sweep.locked_vh_node(screen))
+        screen.image[237:250, 351:359] = (100, 185, 230)
+        self.assertFalse(self.sweep.locked_vh_node(screen))
+
+    def test_lock_drawn_during_detail_wait_is_not_a_timeout(self):
+        self.ui.capture.return_value = self.map
+
+        def wait(predicate, description, *, timeout):
+            frame = self.locked_map()
+            self.assertTrue(predicate(frame))
+            return frame
+
+        self.ui.wait.side_effect = wait
+        self.assertEqual(self.task.run()["status"], "unavailable")
+        self.assertEqual(self.clicks(), [(865, 236)])
+        self.ui.number.assert_not_called()
+
     def test_map_node_opens_vh_and_returns_to_map_after_receipt(self):
         self.serve([self.map, self.detail],
                    [self.detail, self.preview, self.result, self.result, self.detail, self.map],
