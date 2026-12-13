@@ -82,6 +82,29 @@ class TestDotAbyssExplorationCampaign(unittest.TestCase):
                 device.swipe.assert_not_called()
                 self.assertFalse(ui.submitted)
 
+    def test_event_details_close_on_initial_entry_and_home_recovery(self):
+        team = self.frame(("exploration_team", 106, 24), ("exploration_entry", 993, 480))
+        details = self.frame(("exploration_list", 486, 56), ("exploration_detail_close", 1096, 51))
+        quests = self.quest_list(3, left=True)
+        for pages in ([details, team, quests], [team, details, quests]):
+            with self.subTest(starts_on_details=pages[0] is details):
+                device = Mock()
+                device.screenshot.side_effect = lambda: pages[device.click.call_count]
+                ui = self.common.BattleUI(device)
+                self.assertEqual(ui._recovery_button(details), (1096, 51, 36, 36))
+                self.assertIs(self.exploration._open_list(ui, initial=True), quests)
+                expected = [call(1114, 69), call(1122, 494)]
+                self.assertEqual(device.click.call_args_list, expected if pages[0] is details else expected[::-1])
+                self.assertFalse(ui.submitted)
+
+    def test_event_details_require_both_title_and_active_close_icon(self):
+        ui = self.common.BattleUI(Mock())
+        frame = self.frame(("exploration_detail_close", 1096, 51))
+        self.assertIsNone(ui._overlay_button(frame))
+        self.place(frame, "exploration_list", 486, 56)
+        frame[51:87, 1096:1132] //= 3
+        self.assertIsNone(ui._overlay_button(frame))
+
     def test_campaign_goes_to_the_right_after_each_clear_and_handles_bonus(self):
         lists = {(count, left): self.quest_list(count, left=left)
                  for count in range(4) for left in (True, False)}

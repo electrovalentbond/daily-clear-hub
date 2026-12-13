@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .client_update import server_maintenance_visible
+from .exploration_popups import event_detail_close
 
 
 IMAGES = Path(__file__).with_name("images")
@@ -332,6 +333,8 @@ class BattleUI:
         # Task handlers can recognize a modal whose next control is still becoming visible.
         if self.task_popup_button and (target := self.task_popup_button(frame)):
             return target
+        if close := event_detail_close(self, frame):
+            return close
         if self.find_bright("common_exit_title", frame, region=(530, 181, 231, 66)):
             close = self.find_bright("common_exit_cancel", frame, region=(414, 430, 245, 105))
             if not close:

@@ -9,7 +9,7 @@ import numpy as np
 
 from .common import CLAIM_NEXT, BattleError, template
 from .exploration_campaign import CAMPAIGN_ATTEMPTS, campaign_attempts, campaign_badges, campaign_cards
-from .exploration_popups import BONUS_DISMISS_TAP, bonus_popup
+from .exploration_popups import BONUS_DISMISS_TAP, bonus_popup, event_detail_close
 from .numbers import read_number
 
 
@@ -74,6 +74,10 @@ def _open_list(ui, *, initial=False):
 
         def source(frame):
             nonlocal entry_seen
+            # Initial entry deliberately ignores generic overlays. Only dismiss
+            # the verified event details, then look for the original control again.
+            if initial and (close := event_detail_close(ui, frame)):
+                return close
             button = find_button(frame)
             entry_seen |= bool(button)
             return button
@@ -95,7 +99,7 @@ def _open_list(ui, *, initial=False):
     if ui.find(LIST, frame, region=HEADER):
         return enter(lambda _frame: None, lambda current: _list_ready(ui, current),
                      "探索任务列表中的奖励", entry_seen=True)
-    if not ui.find_bright(TEAM, frame, region=HEADER):
+    if not ui.find_bright(TEAM, frame, region=HEADER) and not event_detail_close(ui, frame):
         ui.home()
         frame = enter(lambda current: _team_tab(ui, current),
                       lambda current: ui.find_bright(TEAM, current, region=HEADER), "探索队页面")

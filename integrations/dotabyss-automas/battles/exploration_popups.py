@@ -1,4 +1,4 @@
-"""Recognize the foreground exploration bonus-quest announcement."""
+"""Recognize exploration announcements and event details."""
 
 
 BONUS_TITLE = (450, 104, 380, 77)
@@ -14,3 +14,18 @@ def bonus_popup(ui, frame):
         and ui.find_bright("exploration_bonus_title", frame, region=BONUS_TITLE, threshold=.86, light=150)
         and ui.find_bright("common_claim_next", frame, region=BONUS_NEXT, threshold=.88, light=205)
     )
+
+
+def event_detail_close(ui, frame):
+    # 探索クエスト is also the prefix of 探索クエストイベント詳細.
+    # The longer heading uses tighter spacing than the list page.
+    if not ui.find_bright("exploration_list", frame, region=(475, 47, 180, 45), threshold=.78):
+        return None
+    close = ui.find("exploration_detail_close", frame, region=(1080, 40, 60, 60), threshold=.88)
+    if close:
+        x, y, w, h = close
+        # Template correlation alone also matches the dimmed X behind a system message.
+        pixels = frame[y:y + h, x:x + w]
+        if ((pixels[:, :, 0] > 185) & (pixels[:, :, 1] > 185)).mean() > .15:
+            return close
+    return None
