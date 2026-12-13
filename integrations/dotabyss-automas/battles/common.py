@@ -90,13 +90,13 @@ class ClickRetry:
         self._seen_at = 0
         self._retry_at = 0
         self._interrupted = False
-        self._network_retries = ui.network_retries
+        self._recovery_count = ui.recovery_count
 
     def step(self, button):
         now = self.ui.task_time()
-        if self._network_retries != self.ui.network_retries:
-            # The game retries the pending request itself. Never re-submit it.
-            self._network_retries = self.ui.network_retries
+        if self._recovery_count != self.ui.recovery_count:
+            # Recheck controls after a resize or network retry without replaying a submission.
+            self._recovery_count = self.ui.recovery_count
             self._button = None
             if self.submit and self.clicks:
                 self._interrupted = True
@@ -127,24 +127,49 @@ class BattleUI:
         self.task_popup_button = None
         self._native_width = SCENE_WIDTH
         self._next_input_at = 0
-        self.network_retries = 0
-        self._network_wait = 0.0
+        self.restore_window = None
+        self.recovery_count = 0
+        self._recovery_wait = 0.0
         self._overlay_click = ClickRetry(self)
         self._disassembly_click = ClickRetry(self, submit=True)
         self._disassembly_clear_since = None
         self._disassembly_submitted_at = None
         self._disassembly_receipt_dismissed = False
 
-    def _capture_frame(self):
+    def _screenshot(self):
         park_cursor = getattr(self.device, "park_cursor", None)
         if park_cursor is not None and park_cursor() is True:
             sleep(0.2)
-        frame = self.device.screenshot()
+        return self.device.screenshot()
+
+    def _restore_viewport(self, width, height):
+        started = monotonic()
+        self.report(f"检测到游戏客户区为 {width}×{height}，正在恢复至 {SCENE_WIDTH}×{SCENE_HEIGHT}")
+        self.restore_window()
+        # Win32 may already report the target size while FramePool still
+        # supplies frames captured before the resize. Never act on those.
+        deadline = monotonic() + 2
+        while True:
+            frame = self._screenshot()
+            if isinstance(frame, np.ndarray) and frame.shape[:2] == (SCENE_HEIGHT, SCENE_WIDTH):
+                self._recovery_wait += monotonic() - started
+                self.recovery_count += 1
+                self.report("游戏客户区已恢复至 1280×720，继续当前任务")
+                return frame
+            if monotonic() >= deadline:
+                raise BattleError("调整窗口后未获取到 1280×720 游戏画面", status="resolution")
+            sleep(.1)
+
+    def _capture_frame(self, *, recover_window=True):
+        frame = self._screenshot()
         if not isinstance(frame, np.ndarray):
             return frame, frame, None
         height, width = frame.shape[:2]
         if height != SCENE_HEIGHT or abs(width - SCENE_WIDTH) > SCENE_WIDTH_TOLERANCE:
-            raise BattleError(f"实际客户区截图为 {width}×{height}", status="resolution")
+            if not recover_window or self.restore_window is None:
+                raise BattleError(f"实际客户区截图为 {width}×{height}", status="resolution")
+            frame = self._restore_viewport(width, height)
+            width = SCENE_WIDTH
         self._native_width = width
         scene = frame if width == SCENE_WIDTH else cv2.resize(frame, (SCENE_WIDTH, SCENE_HEIGHT))
         # A centred dialog can retain its original font width after the window
@@ -169,15 +194,15 @@ class BattleUI:
         return None
 
     def task_time(self):
-        """Exclude time spent handling network dialogs from the interrupted step."""
-        return monotonic() - self._network_wait
+        """Exclude window and network recovery from the interrupted step."""
+        return monotonic() - self._recovery_wait
 
-    def capture(self, *, raw=False, recover_network=True):
-        frame, scene, retry = self._capture_frame()
-        if retry and recover_network:
-            started = monotonic()
+    def capture(self, *, raw=False, recover=True):
+        frame, scene, retry = self._capture_frame(recover_window=recover)
+        if retry and recover:
+            started = self.task_time()
             attempts = 0
-            next_retry = started
+            next_retry = monotonic()
             while retry:
                 now = monotonic()
                 if now >= next_retry:
@@ -186,12 +211,12 @@ class BattleUI:
                     x, y, w, h = retry
                     if self._click(x + w // 2, y + h // 2, submit=False):
                         attempts += 1
-                        self.network_retries += 1
+                        self.recovery_count += 1
                         next_retry = monotonic() + NETWORK_RETRY_INTERVAL
                         self.report(f"网络连接异常，已点击重试（第 {attempts} 次）")
                 sleep(.25)
                 frame, scene, retry = self._capture_frame()
-            self._network_wait += monotonic() - started
+            self._recovery_wait += self.task_time() - started
             self.report("网络弹窗已关闭，继续当前任务")
         return frame if raw else scene
 

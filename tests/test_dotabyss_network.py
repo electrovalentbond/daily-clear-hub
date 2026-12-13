@@ -48,12 +48,47 @@ class TestNetworkRetry(unittest.TestCase):
                 device.click.assert_called_once_with(int(640.5 * width / 1280), 645)
                 self.assertFalse(ui.submitted)
 
-    def test_accidentally_resized_window_does_not_receive_retry_input(self):
+    def test_resize_waits_for_exact_frame_before_retrying_network(self):
+        device = Mock()
+        narrow = self.cv2.resize(self.popup, (1262, 720))
+        device.screenshot.side_effect = [narrow, narrow, self.popup[:, :1275], self.popup, self.blank]
+        ui = self.common.BattleUI(device)
+        ui.restore_window = Mock()
+        self.assertIs(ui.capture(), self.blank)
+        ui.restore_window.assert_called_once_with()
+        device.click.assert_called_once_with(640, 645)
+        self.assertAlmostEqual(ui.task_time(), 0)
+
+    def test_resize_after_submission_preserves_step_and_does_not_replay_click(self):
+        device = Mock()
+        destination = self.blank.copy()
+
+        def screenshot():
+            if device.click.called and not ui.restore_window.called:
+                return self.popup[:680]
+            return self.blank if self.elapsed < 10 else destination
+
+        device.screenshot.side_effect = screenshot
+        ui = self.common.BattleUI(device)
+        ui.restore_window = Mock(side_effect=lambda: self.advance(5))
+        ui.close_overlays = lambda frame: False
+        result = ui.navigate(lambda frame: (100, 120, 40, 40) if frame is self.blank else None,
+                             lambda frame: frame is destination, description="迎击战出击", timeout=8, submit=True)
+        self.assertIs(result, destination)
+        ui.restore_window.assert_called_once_with()
+        device.click.assert_called_once_with(120, 140)
+
+    def test_stale_frames_time_out_and_diagnostics_do_not_resize_again(self):
         device = Mock()
         device.screenshot.return_value = self.cv2.resize(self.popup, (1262, 720))
+        ui = self.common.BattleUI(device)
+        ui.restore_window = Mock()
         with self.assertRaises(self.common.BattleError) as raised:
-            self.common.BattleUI(device).capture()
+            ui.capture()
         self.assertEqual(raised.exception.status, "resolution")
+        with self.assertRaises(self.common.BattleError):
+            ui.capture(raw=True, recover=False)
+        ui.restore_window.assert_called_once_with()
         device.click.assert_not_called()
 
     def test_network_wait_preserves_step_budget_and_never_repeats_a_submit(self):
@@ -92,7 +127,7 @@ class TestNetworkRetry(unittest.TestCase):
         with self.assertRaisesRegex(self.common.BattleError, "网络连接") as raised:
             ui.capture()
         self.assertEqual(raised.exception.status, "blocked")
-        self.assertIs(ui.capture(raw=True, recover_network=False), self.popup)
+        self.assertIs(ui.capture(raw=True, recover=False), self.popup)
         self.assertEqual(device.click.call_args_list, [call(640, 645)] * self.common.NETWORK_RETRY_LIMIT)
 
     def test_retry_then_session_expiry_still_raises_403(self):

@@ -48,7 +48,7 @@ TASK_STATUS = {
     "error": "执行异常，请检查游戏与本机安装",
     "setup": "本机依赖未就绪，请重新运行 setup-windows.ps1 -Games dotabyss",
     "window": "无法连接已选的 DMM 游戏窗口，请打开游戏并保持在桌面上",
-    "resolution": "请在游戏内将窗口分辨率设为 1280×720",
+    "resolution": "未能自动恢复至 1280×720，请检查游戏窗口",
     "session_expired": "游戏显示错误代码 403",
     "maintenance": "游戏更新维护中",
 }

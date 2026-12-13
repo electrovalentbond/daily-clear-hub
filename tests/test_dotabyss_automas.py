@@ -323,6 +323,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             resize.assert_called_once_with(222, 1280, 720)
             self.assertEqual(self.job.task_status("claim_gifts_new", 333), "window")
             resize.assert_called_once_with(222, 1280, 720)
+            handlers["claim_gifts_new"].call_args.args[0].restore_window()
+            self.assertEqual(resize.call_args_list, [call(222, 1280, 720)] * 2)
             self.assertEqual(self.job.task_status("prepare_home", 444), "done")
             resize_report = Mock()
             with patch.object(self.job, "sleep"):
