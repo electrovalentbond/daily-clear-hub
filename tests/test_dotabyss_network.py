@@ -36,7 +36,7 @@ class TestNetworkRetry(unittest.TestCase):
 
     def test_native_timeout_resumes_interception_without_reopening_the_map(self):
         scene = self.cv2.imread(str(Path(__file__).with_name("images") / "dotabyss_interception_changed_power.png"))
-        for width in (1262, 1275, 1280, 1285):
+        for width in (1275, 1280, 1285):
             with self.subTest(width=width):
                 device = Mock()
                 popup = self.cv2.resize(self.popup, (width, 720))
@@ -47,6 +47,14 @@ class TestNetworkRetry(unittest.TestCase):
                 self.assertEqual(active, list(self.interception.SLOTS[1:]))
                 device.click.assert_called_once_with(int(640.5 * width / 1280), 645)
                 self.assertFalse(ui.submitted)
+
+    def test_accidentally_resized_window_does_not_receive_retry_input(self):
+        device = Mock()
+        device.screenshot.return_value = self.cv2.resize(self.popup, (1262, 720))
+        with self.assertRaises(self.common.BattleError) as raised:
+            self.common.BattleUI(device).capture()
+        self.assertEqual(raised.exception.status, "resolution")
+        device.click.assert_not_called()
 
     def test_network_wait_preserves_step_budget_and_never_repeats_a_submit(self):
         clicks = []

@@ -484,7 +484,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         ui.swipe(450, 300, 910, 300, 1050)
         device.swipe.assert_called_once_with(448, 300, 906, 300, 1050)
 
-        for width, height in ((1261, 720), (1286, 720), (1280, 719), (1920, 1080)):
+        for width, height in ((1274, 720), (1286, 720), (1280, 719), (1920, 1080)):
             with self.subTest(width=width, height=height):
                 device.screenshot.return_value = np.zeros((height, width, 3), dtype=np.uint8)
                 with self.assertRaises(common.BattleError) as error:

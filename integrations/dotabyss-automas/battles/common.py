@@ -13,8 +13,7 @@ from .client_update import server_maintenance_visible
 IMAGES = Path(__file__).with_name("images")
 SCENE_WIDTH = 1280
 SCENE_HEIGHT = 720
-MIN_SCENE_WIDTH = 1262
-MAX_SCENE_WIDTH = 1285
+SCENE_WIDTH_TOLERANCE = 5
 NETWORK_RETRY_INTERVAL = 3
 NETWORK_RETRY_LIMIT = 5
 HOME_NAV = (84, 615, 94, 94)
@@ -144,11 +143,13 @@ class BattleUI:
         if not isinstance(frame, np.ndarray):
             return frame, frame, None
         height, width = frame.shape[:2]
-        if height != SCENE_HEIGHT or not MIN_SCENE_WIDTH <= width <= MAX_SCENE_WIDTH:
+        if height != SCENE_HEIGHT or abs(width - SCENE_WIDTH) > SCENE_WIDTH_TOLERANCE:
             raise BattleError(f"实际客户区截图为 {width}×{height}", status="resolution")
         self._native_width = width
         scene = frame if width == SCENE_WIDTH else cv2.resize(frame, (SCENE_WIDTH, SCENE_HEIGHT))
-        system = self.find_bright("common_session_title", scene, region=SESSION_TITLE)
+        # A centred dialog can retain its original font width after the window
+        # returns to 1280. Retry still requires both 通信 and the gold button.
+        system = self.find_bright("common_session_title", scene, region=SESSION_TITLE, threshold=.83)
         if system and self._session_expired(scene):
             raise SessionExpired(frame)
         if server_maintenance_visible(self, scene):

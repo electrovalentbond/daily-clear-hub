@@ -30,7 +30,7 @@ class TestDotAbyssInterception(unittest.TestCase):
         detail[137:137 + height, 650:650 + width] = heading
         target = interception.SLOTS[1]
 
-        for width in (1262, 1275, 1280, 1285):
+        for width in (1275, 1280, 1285):
             with self.subTest(width=width):
                 frame = cv2.resize(original, (width, 720))
                 taps = []
