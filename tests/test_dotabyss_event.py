@@ -270,6 +270,19 @@ class TestDotAbyssEvent(unittest.TestCase):
                 self.assertEqual(self.event._detail_balances(ui, scene, 40), (863, 823))
                 self.assertIsNone(self.event._detail_balances(ui, scene, 41))
 
+    def test_hard_boss_detail_verifies_423_to_383_before_skip(self):
+        frame = self.frame(("event_detail_title", 561, 33), ("event_detail_stamina", 863, 570))
+        with self.np.load(IMAGES / "dotabyss_story_event_423.npz") as sample:
+            frame[562:606, 975:1220] = sample["balances"]
+        ui = self.common.BattleUI(None)
+        for width in range(1275, 1286):
+            with self.subTest(width=width):
+                scene = self.cv2.resize(self.cv2.resize(frame, (width, 720)), (1280, 720))
+                self.assertEqual(self.event._detail_balances(ui, scene, 40), (423, 383))
+                self.assertIsNone(self.event._detail_balances(ui, scene, 41))
+                scene[565:603, 982:1072] = 0
+                self.assertIsNone(self.event._detail_balances(ui, scene, 40))
+
     def test_opening_story_detail_waits_through_transient_unreadable_stage_cost(self):
         stages = self.cv2.imread(str(IMAGES / "dotabyss_story_event_hard_stamina.png"))
         detail = self.cv2.imread(str(IMAGES / "dotabyss_story_event_detail_balance.png"))

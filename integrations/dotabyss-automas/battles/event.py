@@ -378,7 +378,9 @@ def _detail_balances(ui, frame, cost):
         regions, cutoffs = DETAIL_BALANCES, (.70,)
     else:
         regions = story_detail_balance_regions(ui, frame)
-        cutoffs = (.70, .65)
+        # The middle 2 in 423 loses an edge at the usual thresholds.
+        # Normalization can also broaden it. Verify the full debit at each cutoff.
+        cutoffs = (.70, .65, .60, .75)
     if regions:
         for cutoff in cutoffs:
             balances = _balances(frame, regions, cutoff=cutoff)
