@@ -156,6 +156,19 @@ class TestDotAbyssExplorationCampaign(unittest.TestCase):
         self.exploration._start_quest(ui, (1057, 529, 51, 24), campaign_count=4)
         self.assertEqual(device.click.call_args_list, [call(1082, 541), call(745, 649), call(2, 2)])
 
+    def test_native_zero_finishes_campaign_but_missing_digit_does_not(self):
+        quest = self.quest_list(1, left=False)
+        ui = self.common.BattleUI(Mock())
+        with self.np.load(IMAGES / "dotabyss_daily_counters.npz") as sample:
+            for x in (304, 664, 1024):
+                quest[558:576, x:x + 113] = sample["zero"]
+        self.assertTrue(self.exploration._campaign_spent(ui, quest, 1))
+        self.assertEqual(self.exploration._find_campaign_quest(ui, quest), (None, (0, 6)))
+        ui.device.click.assert_not_called()
+        for x in (304, 664, 1024):
+            quest[559:576, x + 71:x + 83] = 0
+        self.assertFalse(self.exploration._campaign_spent(ui, quest, 1))
+
     def test_native_full_counter_reaches_the_rightmost_detail_and_skips(self):
         quest = self.quest_list(6, left=False)
         counter = self.cv2.imread(str(IMAGES / "dotabyss_campaign_attempts_full.png"))

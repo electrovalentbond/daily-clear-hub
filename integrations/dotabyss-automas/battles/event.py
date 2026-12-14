@@ -503,7 +503,15 @@ def _run_stage(ui, stage):
                         description="活动体力关卡详情", offsets=((0, 0), (-20, 0), (20, 0)))
     selected = _detail_balances(ui, frame, cost)
     if not selected:
-        raise BattleError("无法确认活动关卡将消耗预期体力", status="blocked")
+        # The title can settle before the balance fields. Re-read without tapping the stage again.
+        try:
+            frame = ui.navigate(lambda _: None, lambda current: _detail_balances(ui, current, cost),
+                                description="活动关卡体力余额", timeout=5)
+        except BattleError as exc:
+            if exc.status != "wrong_scene":
+                raise
+            raise BattleError(f"无法确认活动关卡将消耗预期体力（{cost}）", status="blocked") from exc
+        selected = _detail_balances(ui, frame, cost)
 
     def start(frame):
         if _detail_balances(ui, frame, cost) == selected:

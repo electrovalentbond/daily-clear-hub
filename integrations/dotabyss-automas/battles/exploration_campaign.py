@@ -56,7 +56,17 @@ def campaign_attempts(ui, frame, label):
     if ui.find("exploration_campaign_limit", frame,
                region=(right + 7, y, 15, height), threshold=.94):
         return CAMPAIGN_ATTEMPTS, CAMPAIGN_ATTEMPTS
-    remaining = read_number(frame, (right + 8, y + 1, 12, height - 1), min_height=8, max_difference=.26)
+    remaining = remaining_attempts(frame, right, y, height)
     if remaining is not None and remaining > CAMPAIGN_ATTEMPTS:
         remaining = None
     return remaining, CAMPAIGN_ATTEMPTS
+
+
+def remaining_attempts(frame, right, y, height):
+    region = (right + 8, y + 1, 12, height - 1)
+    remaining = read_number(frame, region, min_height=8, max_difference=.26)
+    # The native 0 loses part of its outline at the default threshold.
+    # Never infer a playable attempt from a fallback or a missing digit.
+    if remaining is None and read_number(frame, region, cutoff=.65, min_height=8, max_difference=.26) == 0:
+        return 0
+    return remaining

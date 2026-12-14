@@ -150,7 +150,10 @@ def confirmation(screen):
 
 
 def result(screen):
-    return high_confidence(screen, SWEEP_RESULT, (265, 14, 700, 155))
+    return high_confidence(screen, SWEEP_RESULT, (265, 14, 700, 155)) or (
+        high_confidence(screen, r"扫荡完成[!！]?", (320, 130, 640, 205))
+        and high_confidence(screen, r"[1一]只击破", (360, 195, 600, 245))
+    )
 
 
 def boss_detail(screen):
@@ -192,8 +195,12 @@ def locked_vh_node(screen):
     return False
 
 
+def detail_cancel(screen):
+    return high_confidence(screen, "取消", (550, 425, 775, 510))
+
+
 def close_detail(ui, screen):
-    cancel = high_confidence(screen, "取消", (550, 425, 775, 510))
+    cancel = detail_cancel(screen)
     if not cancel:
         raise EventUIError("首领详情关闭按钮无法识别")
     ui.click(cancel)
@@ -262,19 +269,22 @@ class SweepVeryHardBoss(BaseTask):
             boss_detail(frame) and high_confidence(frame, VH, VH_BADGE) and remaining_today(frame, ui) == 0
         ), "核对高难首领扫荡结果", timeout=30)
         ui.save("vh_sweep_result", screen)
-        # Result animation controls only apply while its title remains on
-        # screen. Never tap the underlying boss panel a second time.
-        for _ in range(3):
+
+        def ready(frame):
+            # BOSS详情 remains readable behind the receipt and between animation frames.
+            if result(frame):
+                return result_button(frame)
+            return revival_page(frame) or (boss_detail(frame) and detail_cancel(frame))
+
+        for clicks in range(7):
+            screen = ui.wait(ready, "核对高难扫荡回执或首领详情关闭按钮", timeout=10)
             if not result(screen):
-                break
-            screen = ui.wait(lambda frame: not result(frame) or result_button(frame), "识别高难扫荡回执按钮", timeout=8)
-            if result(screen):
-                ui.click(result_button(screen))
-                screen = ui.capture()
-        screen = ui.wait(lambda frame: revival_page(frame) or (not result(frame) and boss_detail(frame)),
-                         "收起高难扫荡回执", timeout=10)
-        if boss_detail(screen):
-            close_detail(ui, screen)
+                if boss_detail(screen):
+                    close_detail(ui, screen)
+                return
+            if clicks == 6:
+                raise EventUIError("高难扫荡回执未关闭")
+            ui.click(result_button(screen))
 
     def run(self):
         self.report_progress("进入当前复刻活动")

@@ -318,6 +318,32 @@ class VeryHardSweepTests(unittest.TestCase):
                 self.assertEqual(before, (800, y - 13, left - 2, y + 14))
                 self.assertEqual(after, (right + 1, y - 13, 950, y + 14))
 
+    def test_late_receipt_over_boss_detail_is_confirmed_before_closing(self):
+        background = (("BOSS详情", 106, 46), ("高难", 255, 45), ("击破1只", 755, 372))
+        animation = Frame(*background, ("扫荡结果", 479, 42), ("跳过", 480, 478))
+        receipt = Frame(*background, ("扫荡完成！", 480, 176), ("1只击破", 491, 214), ("确认", 478, 478))
+        frames = iter([animation, animation, Frame(*background), receipt, Frame(*background), self.detail, self.map])
+
+        def wait(predicate, description, *, timeout):
+            for frame in frames:
+                if predicate(frame):
+                    return frame
+            self.fail(description)
+
+        self.ui.wait.side_effect = wait
+        self.task.settle(self.ui)
+        self.assertEqual(self.clicks(), ["跳过", "确认", "取消"])
+
+    def test_stuck_receipt_is_bounded_without_resubmitting(self):
+        self.ui.wait.return_value = self.result
+        with self.assertRaisesRegex(UIError, "回执未关闭"):
+            self.task.settle(self.ui)
+        self.assertEqual(self.clicks(), ["确认"] * 6)
+
+    def test_single_kill_receipt_requires_both_lines_when_title_is_missing(self):
+        for line in (("扫荡完成！", 480, 176), ("1只击破", 491, 214)):
+            self.assertFalse(self.sweep.result(Frame(line, ("确认", 478, 478))))
+
     def test_failed_receipt_keeps_the_submitted_sweep_pending(self):
         self.serve([self.list], [self.detail, self.preview], [89, 59, 27])
         with patch.object(self.task, "settle", side_effect=UIError("没有确认回执")):

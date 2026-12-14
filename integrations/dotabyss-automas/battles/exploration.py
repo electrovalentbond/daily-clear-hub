@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from .common import CLAIM_NEXT, BattleError, template
-from .exploration_campaign import CAMPAIGN_ATTEMPTS, campaign_attempts, campaign_badges, campaign_cards
+from .exploration_campaign import CAMPAIGN_ATTEMPTS, campaign_attempts, campaign_badges, campaign_cards, remaining_attempts
 from .exploration_popups import BONUS_DISMISS_TAP, bonus_popup, event_detail_close
 from .numbers import read_number
 
@@ -123,7 +123,7 @@ def _read_attempts(ui, frame, label):
     if maximum is None:
         # A pale edge of the preceding slash can spill one pixel into this digit's crop.
         maximum = read_number(frame, limit_region, cutoff=.82, min_height=8)
-    remaining = read_number(frame, (right + 8, y + 1, 12, height - 1), min_height=8, max_difference=.26)
+    remaining = remaining_attempts(frame, right, y, height)
     if maximum == CAMPAIGN_ATTEMPTS:
         return remaining if remaining is None or remaining <= maximum else None, maximum
     if maximum == DAILY_ATTEMPTS and remaining is not None and remaining <= maximum:

@@ -283,6 +283,28 @@ class TestDotAbyssEvent(unittest.TestCase):
                 scene[565:603, 982:1072] = 0
                 self.assertIsNone(self.event._detail_balances(ui, scene, 40))
 
+    def test_story_detail_waits_for_421_balance_without_reopening(self):
+        detail = self.frame(("event_detail_title", 561, 33), ("event_detail_stamina", 863, 570),
+                            ("event_detail_skip", 549, 628))
+        loading = detail.copy()
+        with self.np.load(IMAGES / "dotabyss_daily_counters.npz") as sample:
+            detail[562:606, 975:1220] = sample["balances"]
+        elapsed = 0
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        ui = self.common.BattleUI(SimpleNamespace(screenshot=lambda: loading if elapsed < 2 else detail))
+        with (patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep),
+              patch.object(self.event, "_sweep_stage") as sweep):
+            self.event._run_stage(ui, (True, 1173, 357, 40))
+            with self.assertRaisesRegex(self.common.BattleError, "预期体力") as blocked:
+                self.event._run_stage(ui, (True, 1173, 357, 41))
+            self.assertEqual(blocked.exception.status, "blocked")
+        self.assertEqual(self.event._detail_balances(ui, detail, 40), (421, 381))
+        sweep.assert_called_once_with(ui, 40)
+
     def test_opening_story_detail_waits_through_transient_unreadable_stage_cost(self):
         stages = self.cv2.imread(str(IMAGES / "dotabyss_story_event_hard_stamina.png"))
         detail = self.cv2.imread(str(IMAGES / "dotabyss_story_event_detail_balance.png"))
