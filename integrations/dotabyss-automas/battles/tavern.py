@@ -1,6 +1,7 @@
 """Play the five tavern turns on the verified free daily board."""
 
 from .common import BattleError
+from .tavern_campaign import campaign_confirmation, campaign_offer
 from .tavern_board import decide_button, next_button, read_board, read_phase, read_turn, skill_button
 from .tavern_policy import LOWER_SCORE_SKILLS, MAX_RESTARTS, all_buffed, choose_card, choose_skill, should_restart
 from .tavern_scenes import (
@@ -29,7 +30,7 @@ def _open_board(ui, *, restarted):
     frame = ui.read_scene()
     if read_turn(ui, frame) is None:
         frame = open_tavern(ui)
-        if settlement_visible(ui, frame):
+        if settlement_visible(ui, frame) or campaign_offer(ui, frame) or campaign_confirmation(ui, frame):
             finish_tavern(ui)
             return None
         if replay_visible(ui, frame):

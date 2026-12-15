@@ -96,6 +96,56 @@ class TestDotAbyssEvent(unittest.TestCase):
         self.assertFalse(self.event._stamina_stages(ui, normal))
         self.assertIsNone(self.event._pick_stamina_stage(ui, normal, 480))
 
+    def test_sweep_reset_to_normal_at_zero_claims_both_mission_tabs(self):
+        normal = self.story_stages(hard=False)
+        with self.np.load(IMAGES / "dotabyss_mission_entry.npz") as data:
+            normal[21:45, 588:703] = data["hud"]
+            normal[304:373, 10:113] = data["caption"]
+
+        def panel(daily, enabled):
+            frame = self.frame(("event_mission_title", 520, 32), ("exploration_detail_close", 1115, 29),
+                               ("event_mission_daily", 201, 99), ("event_mission_limited", 201, 157),
+                               ("claims_bulk" if enabled else "claims_bulk_disabled", 570, 636))
+            if not daily:
+                frame[99:123, 201:285, 0] = 102
+                frame[99:123, 201:285, 2] = 66
+                frame[99:123, 201:285, 1] //= 2
+                frame[157:181, 201:285, 0] = 207
+                frame[157:181, 201:285, 2] = 33
+                frame[157:181, 201:285, 1] = frame[157:181, 201:285, 1] // 2 + 99
+            return frame
+
+        frames = [normal, panel(True, True), panel(True, False), panel(False, True), panel(False, False), normal]
+        elapsed, clicks = 0, []
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        device = SimpleNamespace(screenshot=lambda: frames[len(clicks)], click=lambda x, y: clicks.append((x, y)))
+        ui = self.common.BattleUI(device, battle_task=True)
+        with (patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep),
+              patch.object(sys.modules["battles.claims"], "sleep", sleep)):
+            self.assertIs(self.event._settle_event(ui, 400), normal)
+            self.assertIsNone(self.event._pick_stamina_stage(ui, normal, 400))
+            self.event.claim_activity_missions(ui)
+        self.assertEqual(clicks, [(60, 312), (640, 649), (243, 169), (640, 649), (1133, 47)])
+
+    def test_story_settlement_with_remaining_stamina_reselects_hard(self):
+        normal, hard = (self.story_stages(hard=value) for value in (False, True))
+        normal[21:45, 588:703] = self.cv2.imread(str(IMAGES / "dotabyss_story_event_older_hud.png"))
+        elapsed, clicks = 0, []
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        device = SimpleNamespace(screenshot=lambda: hard if clicks else normal,
+                                 click=lambda x, y: clicks.append((x, y)))
+        with patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep):
+            self.assertIs(self.event._settle_event(self.common.BattleUI(device), 141), hard)
+        self.assertEqual(clicks, [(1083, 155)])
+
     def replay_carousel(self, scenes, result, *, ignored_taps=()):
         scenes = iter(scenes)
         frame, expected = next(scenes)

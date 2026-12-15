@@ -230,8 +230,18 @@ def _stage_tab_button(ui, frame):
 
 
 def _mission_button(ui, frame):
-    return (ui.find_bright("story_event_mission_entry", frame, region=MISSION_ENTRY)
-            or ui.find_bright("event_mission_entry", frame, region=MISSION_ENTRY))
+    button = (ui.find_bright("story_event_mission_entry", frame, region=MISSION_ENTRY)
+              or ui.find_bright("event_mission_entry", frame, region=MISSION_ENTRY))
+    if button or not story_event(ui, frame):
+        return button
+    # The illustration behind イベントミッション changes with each story event.
+    x, y, w, h = MISSION_ENTRY
+    text = (frame[y:y + h, x:x + w].min(axis=2) >= 215).astype(np.uint8)
+    label = (template("story_event_mission_entry").min(axis=2) >= 215).astype(np.uint8)
+    _, score, _, (left, top) = cv2.minMaxLoc(cv2.matchTemplate(text, label, cv2.TM_CCOEFF_NORMED))
+    if score >= .77:
+        return x + left, y + top, label.shape[1], label.shape[0]
+    return None
 
 
 def _inspect_stages(ui, frame):
@@ -277,12 +287,12 @@ def _inspect_stages(ui, frame):
         raise
 
 
-def _stamina_stages(ui, frame):
+def _stamina_stages(ui, frame, *, allow_normal=False):
     if _stage_tab(ui, frame):
         if _corridor_visible(ui, frame):
             return True
         tab = story_hard_tab(ui, frame)
-        return bool(tab and tab[1])
+        return bool(tab and (allow_normal or tab[1]))
     return False
 
 
@@ -356,12 +366,18 @@ def _settle_event(ui, previous_stamina):
         return None
 
     def spent(frame):
-        if not _stamina_stages(ui, frame):
+        if not _stamina_stages(ui, frame, allow_normal=True):
             return False
         stamina = _event_stamina(ui, frame)
         return stamina is not None and stamina < previous_stamina
 
-    return ui.navigate(close_result, spent, description="活动结果和扣除后的体力", timeout=25)
+    frame = ui.navigate(close_result, spent, description="活动结果和扣除后的体力", timeout=25)
+    # Story sweeps can reset the tab to Normal. Only re-enter Hard for further spending.
+    if _event_stamina(ui, frame) and not _stamina_stages(ui, frame):
+        frame = _inspect_stages(ui, frame)
+        if frame is None:
+            raise BattleError("结算后未能重新确认活动困难关卡", status="wrong_scene")
+    return frame
 
 
 def _balances(frame, regions, *, cutoff=0.70):
@@ -525,7 +541,7 @@ def _run_stage(ui, stage):
 
 
 def _mission_entry(ui, frame):
-    if _stamina_stages(ui, frame):
+    if _stamina_stages(ui, frame, allow_normal=True):
         return _mission_button(ui, frame)
     return None
 
@@ -583,7 +599,7 @@ def _mission_proof(ui, frame):
 
 
 def claim_activity_missions(ui):
-    if not _stamina_stages(ui, ui.read_scene()):
+    if not _stamina_stages(ui, ui.read_scene(), allow_normal=True):
         raise BattleError("活动关卡页未显示，无法核对活动任务入口", status="wrong_scene")
     ui.navigate(lambda frame: _mission_entry(ui, frame), lambda frame: _mission_panel(ui, frame),
                 description="活动任务列表", offsets=((0, -28), (0, 0)))
@@ -602,7 +618,7 @@ def claim_activity_missions(ui):
         frame = ui.navigate(tab_button, lambda frame: controls(ui, frame), description=f"活动{label}列表")
         _claim_all(ui, frame, controls, max_claims=16, description=f"活动{label}一括领取",
                    proof=lambda current: _mission_proof(ui, current))
-    ui.navigate(lambda frame: _mission_close(ui, frame), lambda frame: _stamina_stages(ui, frame),
+    ui.navigate(lambda frame: _mission_close(ui, frame), lambda frame: _stamina_stages(ui, frame, allow_normal=True),
                 description="关闭活动任务后的活动关卡")
 
 

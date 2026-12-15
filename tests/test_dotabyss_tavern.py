@@ -157,6 +157,59 @@ class TestTavernFlow(unittest.TestCase):
         frame[185:185 + height, 334:334 + width] = crop
         return frame
 
+    def campaign_screens(self):
+        room = self.free_entry()
+        offer, confirm, result = (self.np.zeros_like(room) for _ in range(3))
+
+        def place(frame, name, x, y):
+            label = self.common.template(name)
+            h, w = label.shape[:2]
+            frame[y:y+h, x:x+w] = label
+
+        place(offer, "tavern_scene_free_confirm_title", 608, 201)
+        place(confirm, "tavern_scene_free_confirm_title", 608, 132)
+        place(result, "tavern_scene_settlement", 764, 68)
+        place(result, "tavern_scene_next", 1167, 636)
+        offer[456:504, 550:713] = 255
+        confirm[526:574, 650:836] = (0, 200, 252)
+        with self.np.load(self.common.IMAGES / "tavern_campaign.npz") as labels:
+            for frame, name, x, y in (
+                (offer, "offer", 461, 316), (offer, "one_left", 516, 359), (offer, "skip", 584, 465),
+                (confirm, "campaign", 495, 334), (confirm, "count", 660, 386), (confirm, "confirm", 696, 533),
+            ):
+                h, w = labels[name].shape
+                frame[y:y+h, x:x+w, 1] = labels[name]
+        return [result, offer, confirm, result, room]
+
+    def test_bonus_operation_resumes_at_either_dialog_and_finishes_with_next(self):
+        expected = [(1201, 654), (631, 480), (743, 550), (1201, 654)]
+        for start in (0, 1, 2):
+            frames = self.campaign_screens()[start:]
+            clicks = []
+            elapsed = 0
+
+            def sleep(seconds):
+                nonlocal elapsed
+                elapsed += seconds
+
+            device = SimpleNamespace(screenshot=lambda: frames[len(clicks)],
+                                     click=lambda x, y: clicks.append((x, y)))
+            with self.subTest(start=start), patch.multiple(self.common, monotonic=lambda: elapsed, sleep=sleep):
+                ui = self.common.BattleUI(device)
+                self.assertEqual(self.tavern.run(ui, None), "done")
+                self.assertEqual(clicks, expected[start:])
+
+    def test_bonus_skip_requires_free_campaign_count_and_live_button(self):
+        ui = self.common.BattleUI(None)
+        _, offer, confirm, _, _ = self.campaign_screens()
+        offer[359:385, 516:753] = 0
+        self.assertFalse(self.scenes.campaign_offer(ui, offer))
+        for region in ((334, 357, 495, 781), (386, 410, 660, 708), (526, 574, 650, 836)):
+            top, bottom, left, right = region
+            invalid = confirm.copy()
+            invalid[top:bottom, left:right] = 0
+            self.assertFalse(self.scenes.campaign_confirmation(ui, invalid))
+
     def test_free_entry_accepts_the_narrower_native_opening_label(self):
         frame = self.free_entry()
         ui = self.common.BattleUI(None)

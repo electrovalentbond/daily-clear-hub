@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from .common import CONFIRM_TITLE, BattleError, template
+from .tavern_campaign import campaign_confirmation, campaign_offer
 
 
 OPENING_LABEL = (1100, 243, 134, 66)
@@ -115,7 +116,8 @@ def start_button(ui, frame):
 def open_tavern(ui):
     def arrived(frame):
         return (tavern_visible(ui, frame) or free_confirmation_visible(ui, frame)
-                or replay_visible(ui, frame) or settlement_visible(ui, frame))
+                or replay_visible(ui, frame) or settlement_visible(ui, frame)
+                or campaign_offer(ui, frame) or campaign_confirmation(ui, frame))
 
     frame = ui.read_scene()
     if arrived(frame):
@@ -184,7 +186,21 @@ def finish_tavern(ui):
     def arrived(frame):
         return tavern_visible(ui, frame) or replay_visible(ui, frame)
 
+    def advance(frame):
+        if campaign_offer(ui, frame):
+            return (550, 456, 163, 48)  # Middle スキップ, never the adjacent 再営業.
+        return next_button(frame)
+
     frame = ui.navigate(
-        next_button, arrived, description="酒场结算后返回", dismiss_popups=False,
+        advance, lambda current: arrived(current) or campaign_confirmation(ui, current),
+        description="酒场结算或活动追加营业", dismiss_popups=False,
     )
+    if campaign_confirmation(ui, frame):
+        ui.navigate(
+            lambda current: (650, 526, 186, 48) if campaign_confirmation(ui, current) else None,
+            lambda current: settlement_visible(ui, current),
+            description="酒馆活动免费跳过 1/1 后的营业成绩", submit=True, dismiss_popups=False, timeout=25,
+        )
+        ui.report("已跳过酒馆活动追加的 1 次免费营业")
+        frame = ui.navigate(next_button, arrived, description="酒馆活动结算后返回", dismiss_popups=False)
     return skip_replay(ui) if replay_visible(ui, frame) else frame
