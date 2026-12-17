@@ -17,13 +17,9 @@ import yaml
 
 from core.config_loader import PROJECT_ROOT, GameConfig
 from core.errors import RunAborted
+from core.pcr_history import UNVERIFIED_INDIVIDUAL_TASKS, VERIFIED_TASK_STATUSES, clean_daily_runs
 
 
-VERIFIED_TASK_STATUSES = {"complete", "already_complete", "unavailable"}
-UNVERIFIED_INDIVIDUAL_TASKS = frozenset({
-    "free_gacha", "normal_gacha", "arena", "princess_arena", "research",
-    "adventure_daily", "quick_clean", "shop_buy",
-})
 URL_CREDENTIALS = re.compile(r"(://)[^\s/\\@]+@")
 SWEEP_LOG_PREFIXES = (
     "[剧情活动] 复刻批量扫荡：", "[剧情活动] 复刻高难首领（",
@@ -239,9 +235,11 @@ def _run_cli(
         and report.get("verified") is False
         and tasks[0]["status"] == "finished"
     ):
+        clean_daily_runs(game.path("project_dir"), log)
         return
     if code or report.get("status") != "complete" or report.get("verified") is not True or any(
         task["status"] not in VERIFIED_TASK_STATUSES for task in tasks
     ):
         status = report.get("status")
         raise ValueError(f"pcr-script 本轮任务未全部核实完成，报告状态 {status}（退出码 {code}）；请查看上游 cache/daily/runs")
+    clean_daily_runs(game.path("project_dir"), log)

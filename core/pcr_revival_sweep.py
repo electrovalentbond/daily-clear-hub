@@ -637,6 +637,10 @@ class MapHardSweep:
         if value is None:
             # A recovery timer can spill into the full stamina region above the digits.
             value = self.ui.number(screen, (roi[0], 400, roi[2], 429))
+        if value is None and roi == STAMINA_AFTER:
+            # OCR can merge 46 → 19 into "4619". Isolate the blue digits
+            # between the orange arrow and the remaining-attempts label.
+            value = self.ui.number_crop(screen, (712, 401, 752, 425))
         return value
 
     def sweep_stage(self, screen, name):

@@ -41,12 +41,12 @@
 | 用途 | 上游源码 | 安装脚本基线 |
 | --- | --- | --- |
 | 统一调度 | [AUTO-MAS](https://github.com/AUTO-MAS-Project/AUTO-MAS) | [`v5.8.0`](https://github.com/AUTO-MAS-Project/AUTO-MAS/releases/tag/v5.8.0) |
-| 崩坏 3 | [Maa_bbb](https://github.com/miaojiuqing/Maa_bbb) | [`v1.13.22`](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.22) |
+| 崩坏 3 | [Maa_bbb](https://github.com/miaojiuqing/Maa_bbb) | [`v1.13.25`](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.25) |
 | 崩坏：星穹铁道 | [三月七小助手](https://github.com/moesnow/March7thAssistant) | [`v2026.11.22`](https://github.com/moesnow/March7thAssistant/releases/tag/v2026.11.22) |
 | 崩坏：星穹铁道（可选） | [StarRailAssistant](https://github.com/Shasnow/StarRailAssistant) | 按需单独配置 |
 | 绝区零 | [绝区零一条龙](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) | [`v2.6.1`](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/releases/tag/v2.6.1) |
 | 原神 | [BetterGI](https://github.com/babalae/better-genshin-impact) | [`0.67.0`](https://github.com/babalae/better-genshin-impact/releases/tag/0.67.0) |
-| 公主连结 B 服 | [pcr-script](https://github.com/Gibberer/pcr-script) | [`1578d7b`](https://github.com/Gibberer/pcr-script/commit/1578d7b9d9f68e4a2b2f857428fb2257a5a643ea) |
+| 公主连结 B 服 | [pcr-script](https://github.com/Gibberer/pcr-script) | [`a7b7980`](https://github.com/Gibberer/pcr-script/commit/a7b7980a573b299d3c8c0264496763d8706e07db) |
 | 崩坏学园 2 | [MaaBH2](https://github.com/freeze-12/MaaBH2) | [`v0.3.9`](https://github.com/freeze-12/MaaBH2/releases/tag/v0.3.9) |
 | 崩坏学园 2（可选） | [Honkai2Automation](https://github.com/lolineet/Honkai2Automation) | 按需单独配置 |
 | 明日方舟：终末地 | [MaaEnd](https://github.com/MaaEnd/MaaEnd) | [`v3.5.0`](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0) |

@@ -160,7 +160,7 @@ function Install-ArchiveRelease([hashtable]$Release) {
 }
 
 $LegacyPcrRevision = 'd1eb2120599a5bc42ce934657f7788e1a8f0bfc3'
-$PcrRevision = '1578d7b9d9f68e4a2b2f857428fb2257a5a643ea'
+$PcrRevision = 'a7b7980a573b299d3c8c0264496763d8706e07db'
 $LegacyDotAbyssRevision = '8ec90d7b900b9feaaac35cd78498e928e2e2a067'
 $DotAbyssRevision = '29bceee620e4c4fd37a7380816724c1d8f6944a5'
 $Releases = @{
@@ -171,10 +171,10 @@ $Releases = @{
         Sha256 = '884a7b74da42ef837ca8ec8a1897f817839c77c201769155da18d870ccf73740'
     }
     honkai3 = @{
-        Folder = 'Maa_bbb-v1.13.22'
+        Folder = 'Maa_bbb-v1.13.25'
         Entry = 'interface.json'
-        Url = 'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.22/Maa_bbb-win-x86_64-v1.13.22.zip'
-        Sha256 = '5e8a297ea2775617b2274110f79af66bc37f5cb65ddbcb8ba4ed1600367ef935'
+        Url = 'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.25/Maa_bbb-win-x86_64-v1.13.25.zip'
+        Sha256 = '6b97f5686e7f187920cf7e07f58ee5158fac51ec898cb6d7781064e10a607647'
     }
     starrail = @{
         Folder = 'March7thAssistant-v2026.11.22'
@@ -192,7 +192,7 @@ $Releases = @{
         Folder = if ($PcrRevision -eq $LegacyPcrRevision) { 'pcr-script' } else { "pcr-script-$($PcrRevision.Substring(0, 7))" }
         Entry = 'daily_task.py'
         Url = "https://github.com/Gibberer/pcr-script/archive/$PcrRevision.zip"
-        Sha256 = 'bbdb296caa3070ee479fb90f6d00ebde09953314911da2ef7e2fd548fdcdcdf6'
+        Sha256 = '3d6bddb2817b5a80f4f595455c7c2ea3b03c452091929d22a52d5414408ea43c'
     }
     bhxy2 = @{
         Folder = 'MaaBH2-v0.3.9'

@@ -75,6 +75,37 @@ class TestPCRBackend(unittest.TestCase):
 
         return run_command
 
+    def test_daily_history_keeps_failures_incomplete_records_and_game_state(self):
+        runs = self.project / "cache/daily/runs"
+
+        def record(index, *, state="finished", errors=0, status="complete", task_status="complete"):
+            path = runs / f"20261217-113513-18968-{index:06x}"
+            path.mkdir(parents=True)
+            (path / "status.json").write_text(json.dumps(dict(name="daily", state=state, errors=errors)))
+            task = dict(task="quick_clean", status=task_status)
+            summary = dict(status=status, verified=status == "complete", tasks=[task])
+            (path / "summary.json").write_text(json.dumps(summary))
+            (path / "frame-01.png").touch()
+            return path
+
+        success = record(1)
+        legacy = record(2, status="finished", task_status="finished")
+        kept = [record(3, state="failed"), record(4, errors=1), record(5, state="running"),
+                record(6, status="partial"), record(7, task_status="error"), record(8), record(9)]
+        (kept[-2] / "incident-113737-abcd").mkdir()
+        (kept[-1] / "summary.json").write_text("{")
+        state = runs.parent / "revival_state"
+        state.mkdir()
+        (state / "journal.json").touch()
+        with self.assertRaises(ValueError):
+            run_pcr(self.game, self.runner(code=2), log=lambda _: None)
+        self.assertTrue(success.exists())
+        run_pcr(self.game, self.runner(), log=lambda _: None)
+        self.assertFalse(success.exists())
+        self.assertFalse(legacy.exists())
+        self.assertTrue(all((item / "frame-01.png").exists() for item in kept))
+        self.assertTrue((state / "journal.json").is_file())
+
     def test_checks_terminal_verification_and_surfaces_task_states(self):
         for status in ("complete", "already_complete", "unavailable"):
             with self.subTest(status=status), redirect_stdout(io.StringIO()) as output:

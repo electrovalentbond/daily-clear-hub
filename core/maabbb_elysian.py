@@ -16,7 +16,9 @@ from core.maintenance_mas import source_status
 
 ACTION = Path("agent/custom/action/ElysianRun.py")
 # Add exact pristine digests here only after reviewing a changed upstream file.
-REVIEWED_SOURCE_HASHES = frozenset()
+REVIEWED_SOURCE_HASHES = frozenset({
+    "14a400dee42986e47f9fcc3cf8682ef9ee2438a58032cd8aa38260969beb25c9",  # v1.13.25
+})
 _NAVIGATION = "    def navigate(self):\n"
 _NEXT_METHOD = "    def gate_prompt(self):\n"
 
@@ -72,6 +74,41 @@ _EDITS = (
 )
 
 
+# v1.13.25 separates the stall prompt from gate detection. Keep its
+# walk-through recovery when neither a gate nor a door frame is visible.
+_SHOP_PROMPT = '        shop_prompt = self.find("商店", [690, 250, 300, 95])\n'
+_PROMPT_EDITS = (
+    _EDITS[0],
+    (
+        _SHOP_PROMPT,
+        _SHOP_PROMPT
+        + '        if not self.state.shop_enabled and any(\n'
+        '                r.get("cls_index") == 13 and r.get("score", 0) >= .55 for r in detected_gates):\n'
+        '            self.shop_done = True\n'
+        '        bypassing_shop = not self.state.shop_enabled and (self.shop_done or shop_prompt)\n'
+        '        if bypassing_shop and self.state.target == "商店":\n'
+        '            self.target = None\n'
+        '            self.state.target = ""\n'
+        '            self.lost_frames = self.prompt_missing = 0\n',
+    ),
+    (
+        "        if self.target:\n            selected = [\n",
+        "        if bypassing_shop and visible:\n"
+        "            self.shop_passing = shop_block = False\n"
+        "        if self.target:\n            selected = [\n",
+    ),
+    (
+        "            if shop_block:\n                if not self.shop_passing:\n",
+        "            if shop_block and not (bypassing_shop and frames):\n                if not self.shop_passing:\n",
+    ),
+    _EDITS[-1],
+)
+
+
+def _edits(source: str):
+    return _PROMPT_EDITS if _SHOP_PROMPT in source else _EDITS
+
+
 class UnsupportedElysianSource(ValueError):
     """A Maa_bbb source file requires review before the patch can be used."""
 
@@ -87,7 +124,7 @@ def _navigation_region(source: str) -> tuple[str, str, str]:
 
 def _anchor_failures(navigation: str, *, installed: bool) -> list[str]:
     failures = []
-    for old, new in _EDITS:
+    for old, new in _edits(navigation):
         count = navigation.count(new if installed else old)
         if count != 1:
             failures.append(f"{old.strip().splitlines()[0]}（匹配 {count} 次，应为 1 次）")
@@ -95,12 +132,12 @@ def _anchor_failures(navigation: str, *, installed: bool) -> list[str]:
 
 
 def _without_overlay(source: str) -> str:
-    if not any(new in source for _, new in _EDITS):
+    if not any(new in source for _, new in _edits(source)):
         return source
     before, navigation, after = _navigation_region(source)
     if failures := _anchor_failures(navigation, installed=True):
         raise UnsupportedElysianSource("现有往世乐土补丁不完整，无法还原原始源码\n" + "\n".join(failures))
-    for old, new in reversed(_EDITS):
+    for old, new in reversed(_edits(navigation)):
         navigation = navigation.replace(new, old, 1)
     return before + navigation + after
 
@@ -112,7 +149,7 @@ def _patched_source(source: str) -> str:
         raise UnsupportedElysianSource("往世乐土补丁锚点检查失败\n" + "\n".join(failures))
     if clean != source:
         return source
-    for old, new in _EDITS:
+    for old, new in _edits(navigation):
         navigation = navigation.replace(old, new, 1)
     return before + navigation + after
 

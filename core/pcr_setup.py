@@ -13,7 +13,7 @@ from core.config_loader import GameConfig
 
 PCR_PACKAGE = "com.bilibili.priconne"
 PCR_LEGACY_REVISION = "d1eb2120599a5bc42ce934657f7788e1a8f0bfc3"
-PCR_SOURCE_REVISION = "1578d7b9d9f68e4a2b2f857428fb2257a5a643ea"
+PCR_SOURCE_REVISION = "a7b7980a573b299d3c8c0264496763d8706e07db"
 PCR_DAILY_TASKS = (("schedule",), ("get_quest_reward",), ("get_gift", True))
 _MANUAL_FIELDS = {"project_dir", "executable", "pcr_config"}
 

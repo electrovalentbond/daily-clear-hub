@@ -484,6 +484,21 @@ class PCRRevivalSweepTest(unittest.TestCase):
             self.assertEqual(self.sweep.run_in_revival_parts(self.runner, Mock(return_value=blocked)), {"后篇": blocked})
             switch.assert_not_called()
 
+    def test_short_blue_preview_is_read_apart_from_arrow_and_counter(self):
+        frame = self.detail(3, stage="1-4", stamina="46", after="19", count=3)
+        number = self.ui.number.side_effect
+        self.ui.number.side_effect = lambda frame, roi: None if roi[0] == 707 else number(frame, roi)
+        self.flow.settle = Mock()
+        self.ui.number_crop.return_value = None
+        with self.assertRaisesRegex(EventUIError, "无法读取"):
+            self.flow.sweep_stage(frame, "1-4")
+        self.ui.click.assert_not_called()
+        self.ui.number_crop.return_value = 19
+        self.assertEqual(self.flow.sweep_stage(frame, "1-4"), 3)
+        self.ui.number_crop.assert_called_with(frame, (712, 401, 752, 425))
+        self.flow.settle.assert_called_once_with("1-4", 0, 3, 27)
+        self.ui.click.assert_called_once()
+
     def test_named_revival_stage_reads_stamina_below_recovery_timer(self):
         screen = Frame(("缪斯镇1-2", 113, 52), ("剩余挑战次数", 807, 415), ("3/3", 905, 414),
                        ("282730张", 870, 286), ("681", 685, 414), ("657", 726, 414),

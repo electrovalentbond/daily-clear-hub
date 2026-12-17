@@ -44,6 +44,36 @@ class ElysianUpdateCheckTests(TestCase):
         check_update(self.previous, self.incoming)
         self.assertEqual(self.previous.read_bytes(), patched)
 
+    def test_shop_prompt_navigation_preserves_upstream_walk_and_reverts_cleanly(self):
+        source = """class Example:
+    def navigate(self):
+        prompt, at_name = self.gate_prompt()
+        shop_prompt = self.find("商店", [690, 250, 300, 95])
+        shop_block = self.shop_passing or (shop_prompt and self.shop_steps == 0)
+        if self.target:
+            selected = [
+                r for r in visible
+            ]
+        else:
+            if shop_block:
+                if not self.shop_passing:
+                    self.walk()
+            if frames and not visible:
+                self.frame_target = frames
+    def gate_prompt(self):
+        return None, None
+"""
+        self.incoming.write_text(source, encoding="utf-8")
+        self.assertTrue(patch_view(self.root / "candidate"))
+        self.assertFalse(patch_view(self.root / "candidate"))
+        self.assertEqual(pristine_source(self.incoming), source)
+        patched = self.incoming.read_text(encoding="utf-8")
+        self.assertIn("if shop_block and not (bypassing_shop and frames)", patched)
+        self.assertIn("self.shop_passing = shop_block = False", patched)
+        self.assertIn("self.walk()", patched)
+        with self.assertRaisesRegex(UnsupportedElysianSource, "需要先检查兼容性"):
+            check_update(self.previous, self.incoming)
+
     def test_even_a_change_outside_the_patch_region_reports_hashes_and_diff(self):
         self.incoming.write_text(source_fixture() + "# changed by upstream\n", encoding="utf-8")
         with self.assertRaises(UnsupportedElysianSource) as caught:

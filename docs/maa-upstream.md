@@ -42,23 +42,23 @@ Invoke-RestMethod -Uri "$Mas/api/core/health" |
 
 ## 2. 安装并设置上游项目
 
-使用批量脚本输出的项目目录，或在上面定义了 `$Tools` 和 `Expand-VerifiedRelease` 的 PowerShell 窗口单独下载。目录需包含 `interface.json` 及同包的资源和 Agent。只运行其中一款游戏时，执行对应一段。 [Maa_bbb v1.13.22](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.22) · [MaaEnd v3.5.0](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0)
+使用批量脚本输出的项目目录，或在上面定义了 `$Tools` 和 `Expand-VerifiedRelease` 的 PowerShell 窗口单独下载。目录需包含 `interface.json` 及同包的资源和 Agent。只运行其中一款游戏时，执行对应一段。 [Maa_bbb v1.13.25](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.25) · [MaaEnd v3.5.0](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0)
 
 ### 崩坏 3
 
 ```powershell
-$Bh3Root = Join-Path $Tools 'Maa_bbb-v1.13.22'
+$Bh3Root = Join-Path $Tools 'Maa_bbb-v1.13.25'
 if (-not (Test-Path -LiteralPath $Bh3Root)) {
     Expand-VerifiedRelease `
-        'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.22/Maa_bbb-win-x86_64-v1.13.22.zip' `
-        '5e8a297ea2775617b2274110f79af66bc37f5cb65ddbcb8ba4ed1600367ef935' `
+        'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.25/Maa_bbb-win-x86_64-v1.13.25.zip' `
+        '6b97f5686e7f187920cf7e07f58ee5158fac51ec898cb6d7781064e10a607647' `
         $Bh3Root
 }
 Get-ChildItem -LiteralPath $Bh3Root -Filter 'interface.json' -File -Recurse |
     Select-Object -ExpandProperty DirectoryName
 ```
 
-在 AUTO-MAS 「脚本管理」新建 **MFW 脚本**，项目目录填上一步输出。给托管命名如 `Hub 崩坏3`，选择「桌面端」控制器及与你客户端语言和操作方式匹配的资源。默认简中键鼠用「键鼠操作」。PC 游戏保持 16:9，按 Maa_bbb 要求在游戏设置里关闭菜单提示。启用一个账号，在任务队列选择已经解锁的任务。可从作战任务领奖和邮件领取开始，再按需加入家园、舰团和减负任务。Windows 游戏启动方式可选接管已经运行的客户端，七款游戏一起运行时先在游戏中登录。[Maa_bbb 使用文档](https://github.com/miaojiuqing/Maa_bbb/blob/v1.13.22/README.md) · [控制器与资源声明](https://github.com/miaojiuqing/Maa_bbb/blob/v1.13.22/assets/interface.json)
+在 AUTO-MAS 「脚本管理」新建 **MFW 脚本**，项目目录填上一步输出。给托管命名如 `Hub 崩坏3`，选择「桌面端」控制器及与你客户端语言和操作方式匹配的资源。默认简中键鼠用「键鼠操作」。PC 游戏保持 16:9，按 Maa_bbb 要求在游戏设置里关闭菜单提示。启用一个账号，在任务队列选择已经解锁的任务。可从作战任务领奖和邮件领取开始，再按需加入家园、舰团和减负任务。Windows 游戏启动方式可选接管已经运行的客户端，七款游戏一起运行时先在游戏中登录。[Maa_bbb 使用文档](https://github.com/miaojiuqing/Maa_bbb/blob/v1.13.25/README.md) · [控制器与资源声明](https://github.com/miaojiuqing/Maa_bbb/blob/v1.13.25/assets/interface.json)
 
 ### 明日方舟：终末地
 

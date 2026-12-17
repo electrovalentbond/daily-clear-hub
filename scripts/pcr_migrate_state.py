@@ -3,10 +3,17 @@
 import argparse
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core.pcr_history import clean_daily_runs
 
 
 def migrate_masterdata(previous: Path, project: Path) -> None:
@@ -55,6 +62,7 @@ def migrate(tools_root: Path, project: Path) -> None:
     if project == previous or not previous.is_relative_to(tools_root) or not (previous / "daily_task.py").is_file():
         return
 
+    clean_daily_runs(previous)
     daily = previous / "cache" / "daily"
     stadium = previous / "cache" / "game" / "battle_stadium"
     for source in (*daily.glob("*_state"), stadium):
