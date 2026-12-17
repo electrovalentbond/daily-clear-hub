@@ -121,7 +121,9 @@ def _read_attempts(ui, frame, label):
         return attempts
     maximum = read_number(frame, limit_region, min_height=8, max_difference=.32)
     if maximum is None:
-        # A pale edge of the preceding slash can spill one pixel into this digit's crop.
+        # The slash can overlap the first column even at high contrast.
+        maximum = read_number(frame, (right + 26, y + 1, 11, height - 1), min_height=8, max_difference=.26)
+    if maximum is None:
         maximum = read_number(frame, limit_region, cutoff=.82, min_height=8)
     remaining = remaining_attempts(frame, right, y, height)
     if maximum == CAMPAIGN_ATTEMPTS:

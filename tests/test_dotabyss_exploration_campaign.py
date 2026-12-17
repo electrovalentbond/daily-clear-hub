@@ -156,6 +156,29 @@ class TestDotAbyssExplorationCampaign(unittest.TestCase):
         self.exploration._start_quest(ui, (1057, 529, 51, 24), campaign_count=4)
         self.assertEqual(device.click.call_args_list, [call(1082, 541), call(745, 649), call(2, 2)])
 
+    def test_final_daily_attempt_with_slash_touching_limit(self):
+        quest = self.frame(("exploration_list", 107, 23), ("exploration_reward_label", 1152, 99),
+                           ("exploration_green_card", 1167, 123), ("exploration_start", 1008, 529))
+        with self.np.load(IMAGES / "dotabyss_exploration_last_attempt.npz") as sample:
+            quest[558:576, 975:1086] = sample["counter"]
+        ui = self.common.BattleUI(Mock())
+        for width in range(1275, 1286):
+            with self.subTest(width=width):
+                scene = self.cv2.resize(self.cv2.resize(quest, (width, 720)), (1280, 720))
+                self.assertEqual(self.exploration._read_attempts(ui, scene, (975, 558, 63, 18)), (1, 3))
+
+        empty = quest.copy()
+        with self.np.load(IMAGES / "dotabyss_daily_counters.npz") as sample:
+            empty[558:576, 1046:1058] = sample["zero"][:, 71:83]
+        with patch.object(self.exploration, "_open_list", side_effect=[quest, empty]), \
+                patch.object(self.exploration, "_start_quest") as start:
+            self.assertEqual(self.exploration.run(ui), "done")
+            start.assert_called_once_with(ui, (1008, 529, 51, 24))
+
+        quest[558:576, 1046:1058] = 0
+        with self.assertRaisesRegex(self.common.BattleError, "免费次数"):
+            self.exploration._green_start(ui, quest)
+
     def test_native_zero_finishes_campaign_but_missing_digit_does_not(self):
         quest = self.quest_list(1, left=False)
         ui = self.common.BattleUI(Mock())

@@ -65,8 +65,13 @@ def campaign_attempts(ui, frame, label):
 def remaining_attempts(frame, right, y, height):
     region = (right + 8, y + 1, 12, height - 1)
     remaining = read_number(frame, region, min_height=8, max_difference=.26)
-    # The native 0 loses part of its outline at the default threshold.
-    # Never infer a playable attempt from a fallback or a missing digit.
-    if remaining is None and read_number(frame, region, cutoff=.65, min_height=8, max_difference=.26) == 0:
+    if remaining is not None:
+        return remaining
+    # Recover the outline of 0, and the narrow 1 beside the opening bracket.
+    if read_number(frame, region, cutoff=.65, min_height=8, max_difference=.26) == 0:
         return 0
-    return remaining
+    digit = frame[y + 1:y + height, right + 9:right + 20]
+    if digit.shape[1] == 11 and 4 <= (digit.min(axis=2) >= 165).any(axis=0).sum() <= 6:
+        if read_number(digit, (0, 0, 11, height - 1), cutoff=.65, min_height=8, max_difference=.26) == 1:
+            return 1
+    return None
