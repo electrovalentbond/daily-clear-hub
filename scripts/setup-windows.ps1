@@ -484,6 +484,10 @@ try {
         return
     }
 
+    if ('bhxy2' -in $Games -or 'pcr' -in $Games) {
+        Invoke-CheckedNative $HubPython @('-m', 'pip', 'install', '--disable-pip-version-check', 'psutil==7.2.2')
+    }
+
     $MasExe = Install-ArchiveRelease $Releases.automas
     Write-Host "AUTO-MAS: $MasExe"
     if ($WithUu) {

@@ -21,6 +21,7 @@ from core.maabbb_elysian import ACTION as MAA_BBB_PATCH_FILE, check_update as ch
 from core.maintenance_bettergi import apply_update as update_bettergi, read_version as bettergi_version
 from core.maintenance_gakumas import register_comparison
 from core.maintenance_github_release import public_latest_release, public_latest_tag
+from core.maintenance_ldplayer import bind_shutdown_check
 from core.maintenance_maabbb import official_release as maabbb_release, prepare_release as prepare_maabbb_release
 from core.maintenance_maaend import (
     is_stock_project as is_stock_maaend, official_release as maaend_release, prepare_release as prepare_maaend_release,
@@ -368,6 +369,9 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
                 log(f"{target.label} · 已恢复原版 MaaEnd {installed_version}")
             else:
                 log(f"{target.label} · 已同步 Hub 安装的版本和资源")
+            if game in {"bhxy2", "pcr"}:
+                ensure_profiles_idle(port, {target.script_id})
+                bind_shutdown_check(port, root, target.script_id, log)
     return installed_version
 
 

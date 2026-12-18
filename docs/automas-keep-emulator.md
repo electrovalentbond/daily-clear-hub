@@ -4,6 +4,20 @@
 
 AUTO-MAS v5.8.0 的原生雷电和「模拟器 2.0」绑定会在每个 MFW 托管结束时关闭对应实例。队列的「无动作」只控制整条队列结束后的关机、休眠等操作。保留模式使用「通用」设备，AUTO-MAS 在日常完成、失败、停止或重试时只清理 ADB 监视进程，模拟器和当前游戏可继续使用。[MFW 托管收尾](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/tools/embedded/runner_task.py#L1119-L1121) · [通用模拟器实现](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/utils/common/emulator/general.py#L104-L121)
 
+## 雷电重新打开卡在 30%
+
+若 AUTO-MAS 关闭雷电后手动启动卡在 30% 且报 `InvalidComApi`，先退出所有雷电窗口，包括卡住的窗口。保持 AUTO-MAS 打开，运行「开始更新」，勾选崩坏学园 2 和公主连结。首次绑定会检查空闲的雷电 COM 服务。确认更新日志中两个账号都有「已绑定雷电退出检查」。已有其他任务后脚本的账号会保留原脚本并提示跳过。
+
+该检查适用于原生雷电和「模拟器 2.0」里的雷电实例。AUTO-MAS 仍负责启动和关闭实例。后台检查最多等待约一分钟，所有实例和启动程序退出至少 6 秒后，再核对服务路径、用户、进程号和启动时间。仅在原来的 `Ld9BoxSVC.exe` 仍单独驻留时结束该进程，下次启动由雷电重建。检测到其他实例仍在运行或正在重开时会跳过。不会清空虚拟机配置或游戏数据。[AUTO-MAS 的雷电服务恢复说明](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/utils/common/emulator2/vbox.py#L21-L36)
+
+日常结束后等最后一个窗口关闭约 10 秒再打开。检查记录在 Hub 目录的 `logs/ldplayer-after.log`。如果错过检查，关闭所有雷电实例后可在 Hub 根目录手动执行一次。
+
+```powershell
+& .\.venv\Scripts\python.exe -X utf8 .\scripts\ldplayer_after.py --recover
+```
+
+在账号中关闭「任务后脚本」并保留脚本路径即可停用，下次更新会保留此选择。
+
 ## 两款游戏分开使用雷电实例
 
 如果 AUTO-MAS 已登记两款游戏各自的 `127.0.0.1` 保留绑定，可以直接做第 3、4 步。
