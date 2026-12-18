@@ -5,12 +5,12 @@ from __future__ import annotations
 import ntpath
 import re
 import stat
+from contextlib import ExitStack
 from dataclasses import dataclass
 from hashlib import file_digest
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from shutil import copyfileobj
-from tempfile import TemporaryDirectory
-from uuid import uuid4
+from shutil import copyfileobj, rmtree
+from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import BadZipFile, ZipFile
 
 
@@ -96,7 +96,9 @@ def prepare_zip_release(
     """Publish a durable source directory after checking the required archive entry."""
     label = f"{project} {release.tag}"
     tools_root.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=f".{project.lower().replace('_', '-')}-", dir=tools_root) as temporary:
+    with ExitStack() as rollback, TemporaryDirectory(
+        prefix=f".{project.lower().replace('_', '-')}-", dir=tools_root
+    ) as temporary:
         staging = Path(temporary)
         package = staging / release.name
         log(f"{label} · 下载官方 Windows x64 发布包 {release.name}")
@@ -119,8 +121,13 @@ def prepare_zip_release(
                 verify(incoming)
 
                 log(f"{label} · 校验通过，解压官方发布包")
-                payload = staging / "project"
-                payload.mkdir()
+                # Windows can deny renaming a populated directory while any
+                # extracted file is open. Reserve a fresh path and write the
+                # AUTO-MAS entry point last so partial projects stay undiscoverable.
+                payload = Path(mkdtemp(prefix=f"{project}-{release.tag}-hub-", dir=tools_root))
+                rollback.callback(rmtree, payload, ignore_errors=True)
+                interface = root / "interface.json"
+                entries[interface] = entries.pop(interface)
                 for path, info in entries.items():
                     if not path.is_relative_to(root):
                         continue
@@ -134,6 +141,6 @@ def prepare_zip_release(
         except BadZipFile as exc:
             raise ValueError(f"{label} 无法读取官方压缩包（{exc}）") from exc
 
-        destination = tools_root / f"{project}-{release.tag}-hub-{uuid4().hex[:10]}"
-        payload.rename(destination)
-        return destination.resolve()
+        destination = payload.resolve()
+        rollback.pop_all()
+        return destination

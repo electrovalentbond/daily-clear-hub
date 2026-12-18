@@ -4,7 +4,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from zipfile import ZipFile, ZipInfo
 
 from core.maabbb_elysian import ACTION
@@ -78,6 +78,31 @@ class MaaBbbReleaseTest(unittest.TestCase):
         self.assertTrue((source / "assets/data.json").is_file())
         self.assertTrue(source.name.startswith(f"Maa_bbb-{TAG}-hub-"))
         self.assertEqual(set(self.tools.iterdir()), {source})
+
+    def test_windows_directory_rename_denied_does_not_block_install_or_replace_previous(self):
+        package = zip_package()
+        previous = self.prepare(package, Mock())
+        (previous / ACTION).write_bytes(b"local copy")
+        with patch("os.rename", side_effect=PermissionError("[WinError 5] Access is denied")):
+            current = self.prepare(package, Mock())
+        self.assertNotEqual(previous, current)
+        self.assertEqual((previous / ACTION).read_bytes(), b"local copy")
+        self.assertEqual((current / ACTION).read_bytes(), b"# incoming\r\n")
+        self.assertEqual(set(self.tools.iterdir()), {previous, current})
+
+    def test_failed_extraction_never_exposes_interface_and_removes_only_new_project(self):
+        previous = self.prepare(zip_package(), Mock())
+
+        def fail_on_asset(source, target):
+            if source.name.endswith("assets/data.json"):
+                self.assertEqual(list(self.tools.glob("Maa_bbb-*/interface.json")), [previous / "interface.json"])
+                raise PermissionError("locked asset")
+            target.write(source.read())
+
+        with patch("core.maintenance_mfw_archive.copyfileobj", side_effect=fail_on_asset):
+            with self.assertRaisesRegex(PermissionError, "locked asset"):
+                self.prepare(zip_package(), Mock())
+        self.assertEqual(list(self.tools.iterdir()), [previous])
 
     def test_conflicts_or_failed_downloads_leave_existing_source_unchanged(self):
         existing = self.tools / "Maa_bbb-v1.13.22"
