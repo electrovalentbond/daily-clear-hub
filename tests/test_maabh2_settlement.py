@@ -8,6 +8,17 @@ from scripts.maabh2_settlement import (
 
 
 class MaaBh2SettlementTests(unittest.TestCase):
+    def test_last_fallback_returns_from_chapter_selection_before_finishing(self):
+        nodes = SETTLEMENT_OVERRIDES[DAILY_BATTLE_ENTRY]
+        self.assertTrue(nodes["结束"]["inverse"])
+        home, tab, back = nodes["结束"]["next"]
+        self.assertEqual(nodes[home]["recognition"]["param"]["any_of"], ["检测主界面_标志"])
+        self.assertEqual(tab, "日常_回首页")
+        self.assertEqual(back, "日常_点活动返回")
+        [check] = nodes[back]["next"]
+        self.assertIn(tab, nodes[check]["next"])
+        self.assertNotIn("结束", SETTLEMENT_OVERRIDES[DAILY_REWARDS_ENTRY])
+
     def test_battle_only_retries_same_confirm_once_before_leaving_settlement(self):
         overrides = SETTLEMENT_OVERRIDES[DAILY_BATTLE_ENTRY]
         initial = overrides["日常_点确定"]

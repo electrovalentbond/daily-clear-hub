@@ -473,11 +473,15 @@ class PCRRevivalSweepTest(unittest.TestCase):
             switch.assert_called_once_with(self.runner, screen, "前篇")
             self.assertEqual(self.sweep.summarize_revival_parts(parts)["pending"], ["前篇：未核实回执"])
             summary = self.sweep.summarize_revival_parts({
+                "后篇": self.sweep.summarize_revival_parts({
+                    "困难": complete, "高难": {"status": "unavailable", "reason": "金锁"},
+                }),
                 "前篇": self.sweep.summarize_revival_parts({
                     "困难": complete, "高难": {**blocked, "pending_unreconciled": "已提交扫荡，等待回执"},
                 }),
             })
             self.assertEqual(summary["status"], "partial")
+            self.assertEqual(summary["pending"], ["前篇：高难：未核实回执"])
             self.assertEqual(summary["pending_unreconciled"], "前篇：高难：已提交扫荡，等待回执")
 
             switch.reset_mock()

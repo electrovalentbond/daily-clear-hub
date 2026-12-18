@@ -106,6 +106,7 @@ def run_in_revival_parts(runner, action):
 def summarize_revival_parts(parts):
     statuses = {report["status"] for report in parts.values()}
     reasons = [f"{part}：{reason}" for part, report in parts.items()
+               if report["status"] not in VERIFIED_STATUSES
                for reason in (report.get("pending") or [report.get("reason")]) if reason]
     if statuses - VERIFIED_STATUSES:
         status = "partial"

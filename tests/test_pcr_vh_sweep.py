@@ -76,7 +76,7 @@ class VeryHardSweepTests(unittest.TestCase):
         self.ui.number.side_effect = numbers
         frames = iter(waiting)
 
-        def wait(predicate, description, *, timeout):
+        def wait(predicate, description, *, timeout, handle=None):
             frame = next(frames)
             if not predicate(frame):
                 raise UIError(description)
@@ -138,7 +138,7 @@ class VeryHardSweepTests(unittest.TestCase):
     def test_lock_drawn_during_detail_wait_is_not_a_timeout(self):
         self.ui.capture.return_value = self.map
 
-        def wait(predicate, description, *, timeout):
+        def wait(predicate, description, *, timeout, handle=None):
             frame = self.locked_map()
             self.assertTrue(predicate(frame))
             return frame
@@ -164,6 +164,33 @@ class VeryHardSweepTests(unittest.TestCase):
         self.serve([self.map], [self.detail], [])
         self.assertIs(self.task.open_vh(self.runner), self.detail)
         self.assertEqual(self.clicks(), [(865, 189)])
+
+    def test_stable_map_retries_once_only_before_entering_detail(self):
+        self.ui.capture.return_value = self.map
+
+        def wait(predicate, description, *, timeout, handle):
+            for _ in range(8):
+                self.assertFalse(predicate(self.map))
+                handle(self.map)
+            self.assertTrue(predicate(self.detail))
+            return self.detail
+
+        self.ui.wait.side_effect = wait
+        self.assertIs(self.task.open_vh(self.runner), self.detail)
+        self.assertEqual(self.clicks(), [(865, 236), (865, 211)])
+
+    def test_map_timeout_with_modal_does_not_retry_or_assume_success(self):
+        self.ui.capture.return_value = self.map
+
+        def wait(predicate, description, *, timeout, handle):
+            self.map.items.append(SimpleNamespace(text="取消", center=(365, 374), score=.99))
+            for _ in range(5):
+                handle(self.map)
+            raise UIError(description)
+
+        self.ui.wait.side_effect = wait
+        self.assertEqual(self.task.run()["status"], "blocked")
+        self.assertEqual(self.clicks(), [(865, 236)])
 
     def test_map_node_stops_when_detail_is_not_vh(self):
         wrong = Frame(("BOSS详情", 120, 45), ("困难", 255, 45), ("击败1只", 755, 372))

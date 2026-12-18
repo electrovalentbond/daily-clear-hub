@@ -244,16 +244,40 @@ class SweepVeryHardBoss(BaseTask):
                 screen, r"第[1-9]\d*只出现[!！]?", (max(0, x - 65), y - 85, min(960, x + 65), y - 25),
             )
             # The appearance ribbon can cover the usual point above the difficulty badge.
-            ui.click((x, appearance.center[1] - 55 if appearance else y - 60))
-            return self.wait_detail(ui)
+            target = (x, appearance.center[1] - 55 if appearance else y - 60)
+            ui.click(target)
+            stable = 0
+            retried = False
+
+            def retry_map(frame):
+                nonlocal stable, retried
+                if retried:
+                    return
+                badge = high_confidence(frame, VH, MAP_BOSS_LABELS)
+                if (not badge or abs(badge.center[0] - x) > 8 or abs(badge.center[1] - y) > 8
+                        or not revival_page(frame) or legacy_hub(frame) or not hard.on_hard_tab(frame)
+                        or not high_confidence(frame, "讨伐证交换", (700, 360, 960, 480))
+                        or frame.find("取消|确认|确定|购买|恢复|加载中|连接中", (0, 0, 960, 540))):
+                    stable = 0
+                    return
+                stable += 1
+                if stable == 3:
+                    retried = True
+                    runner.log("仍在复刻困难地图，重新点击高难首领一次")
+                    # Try the sprite between the ribbon and difficulty badge.
+                    bx, by = badge.center
+                    ui.click((bx, by - 35 if appearance else by - 85))
+
+            return self.wait_detail(ui, handle=retry_map)
         if not scanned_hub:
             return self.open_from_hub(ui, hard.map.hub())
         return None
 
     @staticmethod
-    def wait_detail(ui):
+    def wait_detail(ui, *, handle=None):
         # A map transition may finish drawing the lock only after tapping.
-        screen = ui.wait(lambda s: boss_detail(s) or locked_vh_node(s), "打开复刻高难首领详情", timeout=12)
+        screen = ui.wait(lambda s: boss_detail(s) or locked_vh_node(s), "打开复刻高难首领详情",
+                         timeout=12, handle=handle)
         if not boss_detail(screen):
             return LOCKED_VH
         badge = high_confidence(screen, VH, VH_BADGE)

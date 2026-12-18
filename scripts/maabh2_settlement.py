@@ -73,6 +73,9 @@ def _click_confirm(next_nodes: list[str], message: str) -> dict:
 
 SETTLEMENT_OVERRIDES = {
     DAILY_BATTLE_ENTRY: {
+        # All four direction options route the last fallback card to 结束.
+        # One Back can still leave the chapter selector in front of the menu.
+        "结束": _settlement_closed([_AT_HOME, _BATTLE_HOME, _ACTIVITY_BACK]),
         # User options own the battle wait/confirm timeout, Open Fight next,
         # bonus row/direction and maximum number of battles.
         _CONFIRM: _click_confirm(
