@@ -134,7 +134,7 @@ git pull --ff-only
 - **学园偶像大师 v1.5.4 对照** 创建独立的 MFW 托管并固定在 `v1.5.4`，用于核对 DMM 点击表现。[学偶对照测试步骤](new-mfw-games.md#用-v154-对照测试-dmm-点击)
 - **绝区零一条龙、MaaEnd 专项托管、其他自行维护来源目录的项目** 在此任务中显示检查结果。绝区零通过一条龙安装器更新代码，MaaEnd 专项可开启「MaaEnd 程序更新 → 接管更新」，自行维护的来源目录更新后可在对应托管点「立即同步」。[一条龙启动器更新流程](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/v2.6.1/src/one_dragon/launcher/runtime_launcher.py#L118-L133) · [MaaEnd 专项更新](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaEnd/manager.py#L292-L352)
 
-GitHub REST API 限流时，维护任务会用 GitHub 官方发布页核对各项目的正式版，按提交维护的项目则用 Git 查询。Maa_bbb 和 BetterGI 仍会核对官方包的 SHA-256。终末地使用通用 MFW 托管、GitHub 稳定版和 Windows x64 时，遇到 AUTO-MAS 的 GitHub 查询限流会自动尝试下载官方完整包，校验后导入原托管，保留账号和队列。备用查询也失败时，日志会记录具体原因。看到 `curl 22` 时，请一起查看同一行的 HTTP 状态码。[GitHub 限流说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [MaaEnd 官方发布页](https://github.com/MaaEnd/MaaEnd/releases)
+GitHub REST API 限流时，维护任务会用 GitHub 官方发布页核对各项目的正式版，按提交维护的项目则用 Git 查询。Maa_bbb 和 BetterGI 仍会核对官方包的 SHA-256。终末地在 Windows x64 上使用通用 MFW 稳定版托管时，若 GitHub 查询被限流或 Mirror 酱检查版本时无法连接，维护任务会通过 GitHub 官方发布页核对版本。需要升级时会下载完整包，校验 SHA-256 和项目版本后导入原托管，保留账号和队列。测试版和 CDK 错误不会触发此回退。备用查询也失败时，日志会记录具体原因。看到 `curl 22` 时，请一起查看同一行的 HTTP 状态码。[GitHub 限流说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [MaaEnd 官方发布页](https://github.com/MaaEnd/MaaEnd/releases)
 
 ### 查看 Maa_bbb 补丁冲突日志
 

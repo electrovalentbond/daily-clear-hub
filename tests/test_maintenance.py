@@ -15,6 +15,69 @@ UPSTREAM_SHA = "b" * 40
 
 
 class MaintenanceTest(unittest.TestCase):
+    def test_resumed_maintenance_skips_pull_and_installs_exactly_once(self):
+        target = maintenance.Target("pcr", "pcr", "PCR", "hub")
+        config = {"selected": [target.id], "proxy": "http://127.0.0.1:7890"}
+        with (
+            patch.object(maintenance, "discover", return_value=[target]),
+            patch.object(maintenance, "ensure_profiles_idle") as idle,
+            patch.object(maintenance, "pull_hub") as pull,
+            patch.object(maintenance, "apply_hub", return_value=HUB_SHA) as install,
+            patch.object(maintenance, "curl", return_value=json.dumps({"sha": HUB_SHA}).encode()),
+        ):
+            self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB, config, Mock(), pulled=True))
+        idle.assert_called_once_with(36163, {"pcr"})
+        pull.assert_not_called()
+        install.assert_called_once()
+
+    def test_fast_forward_reloads_before_any_selected_update(self):
+        targets = [maintenance.Target("honkai3", "h3", "崩坏3", "maabbb"),
+                   maintenance.Target("pcr", "pcr", "PCR", "hub")]
+        config = {"selected": [t.id for t in targets], "proxy": "http://127.0.0.1:7890"}
+        log = Mock()
+        with (
+            patch.object(maintenance, "discover", return_value=targets),
+            patch.object(maintenance, "ensure_profiles_idle"),
+            patch.object(maintenance, "pull_hub", return_value=True),
+            patch.object(maintenance, "resume_updated_hub", return_value=False) as resume,
+            patch.object(maintenance, "apply_hub") as install,
+            patch.object(maintenance, "curl") as fetch,
+        ):
+            self.assertFalse(maintenance.operate("apply", 36163, TOOLS, HUB, config, log))
+        resume.assert_called_once_with(36163, TOOLS, HUB, config, log)
+        install.assert_not_called()
+        fetch.assert_not_called()
+
+    def test_endfield_mirror_network_failure_only_falls_back_on_stable(self):
+        error = "AUTO-MAS 更新项目：MFW 项目更新失败: MirrorChyan update check failed: All connection attempts failed"
+        project = {"name": "MaaEnd", "version": "v3.5.0", "github": "https://github.com/MaaEnd/MaaEnd"}
+        for channel, failure, expected in (
+            ("stable", ValueError(error), True),
+            ("stable", UpdateReport("v3.5.0", "", False, False, error), True),
+            ("beta", ValueError(error), False),
+            ("stable", ValueError("MirrorChyan update check failed: invalid CDK"), False),
+            ("stable", maintenance._ApiUnavailable(error), False),
+        ):
+            with (
+                self.subTest(channel=channel, failure=failure),
+                patch.object(maintenance, "preview_mfw_project", return_value=project),
+                patch.object(maintenance, "source_status", return_value={}),
+                patch.object(maintenance, "set_update_proxy"),
+                patch.object(maintenance, "mfw_update", side_effect=[failure]),
+                patch.object(maintenance.platform, "machine", return_value="AMD64"),
+                patch.object(maintenance, "public_latest_release") as public,
+                patch.object(maintenance, "maaend_release", return_value=Mock(tag="v3.5.0")),
+                patch.object(maintenance, "sync_source") as sync,
+            ):
+                profile = {"Update": {"Source": "MirrorChyan", "Channel": channel}}
+                target = maintenance.mfw_target(36163, "end", profile, "终末地", TOOLS)
+                with patch.object(maintenance, "discover", return_value=[target]):
+                    result = maintenance.operate("apply", 36163, TOOLS, HUB,
+                                                 {"selected": [target.id], "proxy": "http://127.0.0.1:7890"}, Mock())
+                self.assertEqual(result, expected)
+                self.assertEqual(public.called, expected)
+                sync.assert_not_called()
+
     def test_discovery_reports_original_and_hub_projects_under_their_own_routes(self):
         profiles = [
             ("MaaFWConfig", "h3", {"Info": {"Name": "崩坏 3"}}),

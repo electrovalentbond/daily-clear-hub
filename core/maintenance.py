@@ -7,6 +7,7 @@ import os
 import platform
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -46,6 +47,9 @@ LOCAL_PROJECTS = {"pcr", "bhxy2", "nikke", "gakumas", "dotabyss"}
 DOTABYSS_INITIAL_REVISION = "8ec90d7b900b9feaaac35cd78498e928e2e2a067"
 REVISION_PROJECTS = {"pcr", "zzz", "dotabyss"}
 _MFW_GITHUB_RATE_LIMIT = re.compile(r"github release.*\bhttp (?:403\b.*\brate limit\b|429\b)", re.IGNORECASE)
+_MIRROR_CHECK_OFFLINE = re.compile(
+    r"MirrorChyan update check failed:\s*(?:All connection attempts failed|ConnectTimeout|ConnectError)\b", re.I,
+)
 _PUBLIC_RELEASE_ASSETS = {
     "honkai3": lambda tag: f"Maa_bbb-win-x86_64-{tag}.zip",
     "endfield": lambda tag: f"MaaEnd-win-x86_64-{tag}.zip",
@@ -78,6 +82,7 @@ class Target:
     engine: str = ""
     import_channel: str = ""
     github_stable: bool = False
+    mirror_stable: bool = False
 
     @property
     def id(self) -> str:
@@ -206,7 +211,8 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
     update_source = str(update.get("Source") or "GitHub").strip().casefold()
     return Target(game, uid, label, mode, current, source, follow, str(name).startswith("DailyClearHubUu"),
                   import_channel=channel if mode == "maabbb" and not follow_configured else "",
-                  github_stable=update_source == "github" and channel == "stable")
+                  github_stable=update_source == "github" and channel == "stable",
+                  mirror_stable=update_source == "mirrorchyan" and channel == "stable")
 
 
 def discover(port: int, tools_root: Path) -> list[Target]:
@@ -290,18 +296,21 @@ def github_commit(repo: str, ref: str, env: dict) -> str:
     return match[1].decode("ascii")
 
 
-def pull_hub(root: Path, env: dict, log) -> None:
+def pull_hub(root: Path, env: dict, log) -> bool:
     origin = git_value(root, "remote", "get-url", "origin").casefold().removesuffix(".git")
     if origin not in {f"https://github.com/{HUB_REPO}", f"git@github.com:{HUB_REPO}", f"ssh://git@github.com/{HUB_REPO}"}:
         raise ValueError("Hub 的 origin 需要指向官方仓库，以便应用 Hub 已适配的更新")
     if git_value(root, "branch", "--show-current") != "main":
         raise ValueError("请使用 Hub 的 main 分支应用已适配的更新")
     log("正在拉取 Daily Clear Hub 的 main 分支")
+    before = git_value(root, "rev-parse", "HEAD")
     reply = subprocess.run(["git.exe", "-C", str(root), "pull", "--ff-only", "origin", "main"],
                            stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=180)
     if reply.returncode:
         raise ValueError("Hub 无法快进更新，请检查 Git 的网络或本地改动")
-    log(f"当前 Hub 提交 {git_value(root, 'rev-parse', '--short', 'HEAD')}")
+    after = git_value(root, "rev-parse", "HEAD")
+    log(f"当前 Hub 提交 {after[:7]}")
+    return before != after
 
 
 def ensure_profiles_idle(port: int, script_ids: set[str]) -> None:
@@ -459,6 +468,31 @@ def maintain_maabbb(action, port, tools_root, target, release, tag_source, stage
     log(f"{target.label} · 已更新至 {tag}，乐土补丁文件校验通过 · 来源 {source}")
 
 
+def native_update(action: str, port: int, target: Target, log) -> tuple[UpdateReport, str]:
+    apply = action == "apply"
+    if target.mode == "hsr":
+        return hsr_update(port, target.script_id, target.engine, apply, log), ""
+
+    machine = os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()
+    can_use_release = (target.game == "endfield" and (target.github_stable or target.mirror_stable)
+                       and machine.casefold() in {"amd64", "x86_64"})
+    try:
+        report = mfw_update(port, target.script_id, apply, log)
+    except _ApiUnavailable:
+        # An install may still be running. Never start a second import.
+        raise
+    except ValueError as exc:
+        if not can_use_release or not _MIRROR_CHECK_OFFLINE.search(str(exc)):
+            raise
+        return UpdateReport(target.current, "", False, False), "Mirror 酱连接失败"
+    if can_use_release and not report.updated:
+        if _MIRROR_CHECK_OFFLINE.search(report.reason):
+            return report, "Mirror 酱连接失败"
+        if target.github_stable and _MFW_GITHUB_RATE_LIMIT.search(report.reason):
+            return report, "GitHub 查询被限流"
+    return report, ""
+
+
 def maintain_maaend_public(action, port, tools_root, target, report, release, stages, env, log) -> UpdateReport:
     current_text = report.current or target.current
     current = version_tuple(current_text)
@@ -490,7 +524,21 @@ def maintain_maaend_public(action, port, tools_root, target, report, release, st
     return UpdateReport(installed, release.tag, False, True)
 
 
-def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: dict, log) -> bool:
+def resume_updated_hub(port, tools_root, hub_root, config, log):
+    # The parent keeps the maintenance lock and redacts the child's log.
+    log("Hub 已更新，重新加载维护程序和兼容性检查")
+    with subprocess.Popen(
+        [sys.executable, "-X", "utf8", "-u", "-m", "core.maintenance"], cwd=hub_root,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+    ) as child:
+        child.stdin.write(json.dumps([port, str(tools_root), config]))
+        child.stdin.close()
+        for line in child.stdout:
+            log(line.rstrip())
+        return child.wait() == 0
+
+
+def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: dict, log, *, pulled=False) -> bool:
     targets = discover(port, tools_root)
     if action == "apply":
         targets = [*targets, *comparison_targets()]
@@ -584,8 +632,21 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             failures += 1
             log(f"Daily Clear Hub · 未能检查更新：{exc}")
-    hub_attempted = False
-    hub_ready = False
+    hub_ready = pulled
+    if action == "apply" and not pulled and any(t.mode in {"hub", "compare"} for t in targets):
+        try:
+            ensure_profiles_idle(port, hub_profiles)
+            changed = pull_hub(hub_root, env, log)
+        except _ApiUnavailable:
+            raise
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            log(f"Hub 更新失败 · {exc}")
+        else:
+            if changed is True:
+                return resume_updated_hub(port, tools_root, hub_root, config, log)
+            hub_ready = True
+    if pulled:
+        ensure_profiles_idle(port, hub_profiles)
     processed_hub_games = set()
     installed_hub_projects = []
     maa_stages = {}
@@ -602,12 +663,9 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
             elif target.mode in {"mfw", "hsr"}:
                 if action == "apply" and proxy:
                     set_update_proxy(port, target, proxy)
-                report = (mfw_update(port, target.script_id, action == "apply", log) if target.mode == "mfw"
-                          else hsr_update(port, target.script_id, target.engine, action == "apply", log))
-                if (target.mode == "mfw" and target.game == "endfield" and target.github_stable
-                        and _MFW_GITHUB_RATE_LIMIT.search(report.reason)
-                        and (os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()).casefold() in {"amd64", "x86_64"}):
-                    log(f"{target.label} · AUTO-MAS 的 GitHub 查询被限流，改用官方发布页")
+                report, fallback = native_update(action, port, target, log)
+                if fallback:
+                    log(f"{target.label} · {fallback}，改用官方发布页")
                     report = maintain_maaend_public(action, port, tools_root, target, report,
                                                    maaend_release(public_release("endfield")), maaend_stages, env, log)
                 state = report.reason or ("已更新" if report.updated else "有新版" if report.available else "当前版本已是最新")
@@ -618,11 +676,6 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                 if target.game in processed_hub_games:
                     continue
                 processed_hub_games.add(target.game)
-                if not hub_attempted:
-                    hub_attempted = True
-                    ensure_profiles_idle(port, hub_profiles)
-                    pull_hub(hub_root, env, log)
-                    hub_ready = True
                 if not hub_ready:
                     raise ValueError("Hub 拉取未完成，已跳过安装")
                 profiles = [item for item in targets if item.game == target.game and item.mode == target.mode]
@@ -676,3 +729,8 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
             log(f"{label} · Hub 已适配 {installed} → 上游 {latest}")
     log(f"本轮{MAINT_NAMES[action]}结束，{failures} 项无法完成")
     return failures == 0
+
+
+if __name__ == "__main__":
+    port, tools, settings = json.load(sys.stdin)
+    sys.exit(0 if operate("apply", port, Path(tools), Path.cwd(), settings, print, pulled=True) else 1)

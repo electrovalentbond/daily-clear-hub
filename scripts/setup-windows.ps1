@@ -160,7 +160,7 @@ function Install-ArchiveRelease([hashtable]$Release) {
 }
 
 $LegacyPcrRevision = 'd1eb2120599a5bc42ce934657f7788e1a8f0bfc3'
-$PcrRevision = 'a7b7980a573b299d3c8c0264496763d8706e07db'
+$PcrRevision = '9ed60dd67d8de750e28c31d8ba4255fa45ce2d9a'
 $LegacyDotAbyssRevision = '8ec90d7b900b9feaaac35cd78498e928e2e2a067'
 $DotAbyssRevision = '29bceee620e4c4fd37a7380816724c1d8f6944a5'
 $Releases = @{
@@ -171,10 +171,10 @@ $Releases = @{
         Sha256 = '884a7b74da42ef837ca8ec8a1897f817839c77c201769155da18d870ccf73740'
     }
     honkai3 = @{
-        Folder = 'Maa_bbb-v1.13.25'
+        Folder = 'Maa_bbb-v1.13.26'
         Entry = 'interface.json'
-        Url = 'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.25/Maa_bbb-win-x86_64-v1.13.25.zip'
-        Sha256 = '6b97f5686e7f187920cf7e07f58ee5158fac51ec898cb6d7781064e10a607647'
+        Url = 'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.26/Maa_bbb-win-x86_64-v1.13.26.zip'
+        Sha256 = '9855bea8dfb4106e3157f8edb46462f2cc438e75444d5742e8f1c5c4c8c00dd1'
     }
     starrail = @{
         Folder = 'March7thAssistant-v2026.11.22'
@@ -192,13 +192,13 @@ $Releases = @{
         Folder = if ($PcrRevision -eq $LegacyPcrRevision) { 'pcr-script' } else { "pcr-script-$($PcrRevision.Substring(0, 7))" }
         Entry = 'daily_task.py'
         Url = "https://github.com/Gibberer/pcr-script/archive/$PcrRevision.zip"
-        Sha256 = '3d6bddb2817b5a80f4f595455c7c2ea3b03c452091929d22a52d5414408ea43c'
+        Sha256 = 'b7e6c4bb81c53fa48b392931531ab89e521b0787103d1baab49b895dbb906350'
     }
     bhxy2 = @{
-        Folder = 'MaaBH2-v0.3.9'
+        Folder = 'MaaBH2-v0.4.0'
         Entry = 'interface.json'
-        Url = 'https://github.com/freeze-12/MaaBH2/releases/download/v0.3.9/MaaBH2-v0.3.9-win-x64.zip'
-        Sha256 = 'd9094ba56cda42a3532d93dba01cec5a1a74866048e06be88e327ea141ffb8e4'
+        Url = 'https://github.com/freeze-12/MaaBH2/releases/download/v0.4.0/MaaBH2-v0.4.0-win-x64.zip'
+        Sha256 = '07bcaaaebff763c2d81a19233110b802648efb2d1468af1c27376290122f6c0f'
     }
     endfield = @{
         Folder = 'MaaEnd-v3.5.0'
