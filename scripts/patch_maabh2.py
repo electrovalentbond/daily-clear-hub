@@ -299,8 +299,8 @@ def patch_project(interface: Path) -> bool:
     project = json.loads(interface.read_text(encoding="utf-8-sig"))
     if not isinstance(project, dict) or (
         project.get("name"), project.get("version")
-    ) not in {("MaaBh2", "0.3.9"), ("MaaBh2", "0.4.0")}:
-        raise ValueError("MaaBH2 修复需要 0.3.9 或 0.4.0 的 interface.json")
+    ) not in {("MaaBh2", "0.3.9"), ("MaaBh2", "0.4.0"), ("MaaBh2", "0.4.1")}:
+        raise ValueError("MaaBH2 修复需要 0.3.9、0.4.0 或 0.4.1 的 interface.json")
 
     tasks = project.get("task")
     if not isinstance(tasks, list):

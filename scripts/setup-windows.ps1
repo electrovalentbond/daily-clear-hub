@@ -171,16 +171,16 @@ $Releases = @{
         Sha256 = '884a7b74da42ef837ca8ec8a1897f817839c77c201769155da18d870ccf73740'
     }
     honkai3 = @{
-        Folder = 'Maa_bbb-v1.13.26'
+        Folder = 'Maa_bbb-v1.13.28'
         Entry = 'interface.json'
-        Url = 'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.26/Maa_bbb-win-x86_64-v1.13.26.zip'
-        Sha256 = '9855bea8dfb4106e3157f8edb46462f2cc438e75444d5742e8f1c5c4c8c00dd1'
+        Url = 'https://github.com/miaojiuqing/Maa_bbb/releases/download/v1.13.28/Maa_bbb-win-x86_64-v1.13.28.zip'
+        Sha256 = '3994ece48a34a90264c21ac6fdd6b0e24122838d9db05bf021e330b4faae7bcc'
     }
     starrail = @{
-        Folder = 'March7thAssistant-v2026.11.22'
+        Folder = 'March7thAssistant-v2026.12.20'
         Entry = 'March7th Assistant.exe'
-        Url = 'https://github.com/moesnow/March7thAssistant/releases/download/v2026.11.22/March7thAssistant_full.zip'
-        Sha256 = '526779bf643e244af6af172658601a77e5e2fc7da80f1b3fe09ae1efed5d1a49'
+        Url = 'https://github.com/moesnow/March7thAssistant/releases/download/v2026.12.20/March7thAssistant_full.zip'
+        Sha256 = 'fc9987afffb8a9ccff288e45f4d7e82dd019d98e0eaebb51cc83530762621e00'
     }
     zzz = @{
         Folder = 'ZZZ-OD-v2.6.1'
@@ -195,10 +195,10 @@ $Releases = @{
         Sha256 = 'b7e6c4bb81c53fa48b392931531ab89e521b0787103d1baab49b895dbb906350'
     }
     bhxy2 = @{
-        Folder = 'MaaBH2-v0.4.0'
+        Folder = 'MaaBH2-v0.4.1'
         Entry = 'interface.json'
-        Url = 'https://github.com/freeze-12/MaaBH2/releases/download/v0.4.0/MaaBH2-v0.4.0-win-x64.zip'
-        Sha256 = '07bcaaaebff763c2d81a19233110b802648efb2d1468af1c27376290122f6c0f'
+        Url = 'https://github.com/freeze-12/MaaBH2/releases/download/v0.4.1/MaaBH2-v0.4.1-win-x64.zip'
+        Sha256 = 'b4b80a8a7b391db279539d98f23c8553a4c43141d0858da5a5b9c271e54d000f'
     }
     endfield = @{
         Folder = 'MaaEnd-v3.5.0'

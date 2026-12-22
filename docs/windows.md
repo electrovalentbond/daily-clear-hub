@@ -128,6 +128,7 @@ git pull --ff-only
 代理留空时沿用 AUTO-MAS 原有的更新代理。Hub 自己的下载在 AUTO-MAS 代理也为空时沿用当前进程的代理环境。填写覆盖地址后，开始更新会使用它进行 Hub 下载、Git 拉取和 BetterGI 下载，也会保存到所选原版 MFW 托管的更新代理或星铁专项使用的 AUTO-MAS 全局代理。若要让原生更新回到直连，在对应的 AUTO-MAS 更新设置中清空地址。使用本机代理时，确认代理客户端已启动且端口是 HTTP 或混合代理端口。
 
 - **原版 MFW 托管、三月七和 SRA** 使用 AUTO-MAS 已配置的更新源和通道。原版终末地按「MFW 脚本」导入时也走这条路径。[MFW 项目更新](https://doc.auto-mas.top/docs/script-guide/maafw.html#项目更新) · [星铁程序更新接口](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/HSR/api.py#L128-L145)
+- **三月七 GitHub 正式版** 遇到 API 限流时，Hub 会从官方发布页读取版本，校验完整 ZIP 的大小和 SHA-256 后更新原目录，保留已有的 `config.yaml` 和包外文件。请先退出三月七和启动器。Mirror 酱、测试版和 SRA 继续使用 AUTO-MAS 原有路径。
 - **崩坏 3 Maa_bbb** 的普通导入和「跟随来源目录」托管都可以在维护任务中选择。「更新情况」比较 GitHub 正式版的标签和乐土补丁文件。「开始更新」下载并校验官方 Windows x64 发布包，重新核对包内源码，然后把版本导入原托管。新版源目录保存在工具根目录下，账号、任务队列和已绑定的前置脚本继续使用。维护任务配置的代理也用于 GitHub 下载。
 - **BetterGI** 下载和校验 GitHub 正式版安装器，在原目录内升级。任务会在结束后读取 `BetterGI.exe` 的实际版本。[BetterGI 原生安装方式](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/BetterGI/tools/program_update.py#L243-L277)
 - **公主连结、崩坏学园 2、NIKKE、学园偶像大师和 Dot Abyss 的 Hub 版本** 先快进拉取当前 Hub 仓库的 `main`，再安装 Hub 已适配的版本。MFW 项目会同步到原托管，保留账号和队列。所选项目仍有上游更新待适配时，「开始更新」在日志末尾列出「本轮需 Hub 兼容的上游更新」，并显示本轮安装的版本或提交和上游版本。上游查询失败时会注明该项目的版本尚未核对，已完成的安装仍记为成功。[来源目录同步](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/MaaFW/api_service/embedded.py#L394-L518)
@@ -183,7 +184,7 @@ $LASTEXITCODE
 
 ## 可选的手动配置与诊断
 
-已有 `config.local.yaml` 可继续用 `plan`、`check`、`run`，并省略 `--automas`。手动字段见 [config.local.yaml.example](../config.local.yaml.example)。三月七和 HKA 的独立配置分别参见[三月七说明](https://github.com/moesnow/March7thAssistant/blob/v2026.11.22/assets/agent/skills/march7th-assistant/SKILL.md)和[HKA 命令指南](https://github.com/lolineet/Honkai2Automation/blob/08052330d5294b53b5578416fbbd97c8aca3b180/docs/configuration.md)。
+已有 `config.local.yaml` 可继续用 `plan`、`check`、`run`，并省略 `--automas`。手动字段见 [config.local.yaml.example](../config.local.yaml.example)。三月七和 HKA 的独立配置分别参见[三月七说明](https://github.com/moesnow/March7thAssistant/blob/v2026.12.20/assets/agent/skills/march7th-assistant/SKILL.md)和[HKA 命令指南](https://github.com/lolineet/Honkai2Automation/blob/08052330d5294b53b5578416fbbd97c8aca3b180/docs/configuration.md)。
 
 使用内置 `backend: native` 时，安装 Windows 依赖并按游戏采集模板。可在本机 YAML 设定登录窗口或 ADB 设备。以崩坏 3 为例：
 

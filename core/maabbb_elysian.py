@@ -19,6 +19,7 @@ ACTION = Path("agent/custom/action/ElysianRun.py")
 REVIEWED_SOURCE_HASHES = frozenset({
     "14a400dee42986e47f9fcc3cf8682ef9ee2438a58032cd8aa38260969beb25c9",  # v1.13.25
     "b9ae32ceabc9b25a8ecd2be764ed8a0ae8b39f8f5cadc9fed78e9331222c6696",  # v1.13.26
+    "50da827658e4c09657c67589b1922d5d1c2c20949f80b58b061ee3326eb07c3b",  # v1.13.28
 })
 _NAVIGATION = "    def navigate(self):\n"
 _NEXT_METHOD = "    def gate_prompt(self):\n"

@@ -26,6 +26,7 @@ from core.maintenance_maabbb import official_release as maabbb_release, prepare_
 from core.maintenance_maaend import (
     is_stock_project as is_stock_maaend, official_release as maaend_release, prepare_release as prepare_maaend_release,
 )
+from core.maintenance_m7a import M7A_REPO, M7A_ZIP, maintain_m7a
 from core.maintenance_mas import UpdateReport, hsr_update, mfw_update, source_status, sync_source
 from core.maintenance_network import UpdateHttpError, curl
 from core.pcr_setup import PCR_LEGACY_REVISION
@@ -34,6 +35,7 @@ from scripts.gakumas_compare import PROJECTS as GAKUMAS_COMPARISONS, VERSION as 
 
 HUB_REPO = "electrovalentbond/daily-clear-hub"
 REPOSITORIES = {
+    "starrail": M7A_REPO,
     "honkai3": "miaojiuqing/Maa_bbb",
     "pcr": "Gibberer/pcr-script",
     "bhxy2": "freeze-12/MaaBH2",
@@ -52,6 +54,7 @@ _MIRROR_CHECK_OFFLINE = re.compile(
     r"MirrorChyan update check failed:\s*(?:All connection attempts failed|ConnectTimeout|ConnectError)\b", re.I,
 )
 _PUBLIC_RELEASE_ASSETS = {
+    "starrail": lambda tag: M7A_ZIP,
     "honkai3": lambda tag: f"Maa_bbb-win-x86_64-{tag}.zip",
     "endfield": lambda tag: f"MaaEnd-win-x86_64-{tag}.zip",
     "genshin": lambda tag: f"BetterGI.Install.{tag.removeprefix('v')}.exe",
@@ -229,7 +232,11 @@ def discover(port: int, tools_root: Path) -> list[Target]:
         elif kind == "HSRConfig":
             for engine, name in (("M7A", "三月七"), ("SRA", "SRA")):
                 if source := absolute_path(info.get(f"{engine}Path")):
-                    targets.append(Target("starrail", uid, f"{label} · {name}", "hsr", source=source, engine=engine))
+                    update = profile.get("Update") or {}
+                    stable = (engine == "M7A" and update.get("M7ASource", "GitHub") == "GitHub"
+                              and update.get("Channel", "stable") == "stable")
+                    targets.append(Target("starrail", uid, f"{label} · {name}", "hsr", source=source,
+                                          engine=engine, github_stable=stable))
         elif kind == "BetterGIConfig" and root:
             targets.append(Target("genshin", uid, label, "bettergi", source=root))
         elif kind == "ZzzOdConfig" and root:
@@ -475,7 +482,11 @@ def maintain_maabbb(action, port, tools_root, target, release, tag_source, stage
 def native_update(action: str, port: int, target: Target, log) -> tuple[UpdateReport, str]:
     apply = action == "apply"
     if target.mode == "hsr":
-        return hsr_update(port, target.script_id, target.engine, apply, log), ""
+        report = hsr_update(port, target.script_id, target.engine, apply, log)
+        if (target.engine == "M7A" and target.github_stable and not report.updated and not report.latest
+                and re.search(r"\b(?:403 rate limit exceeded|429 too many requests)\b", report.reason, re.I)):
+            return report, "GitHub 查询被限流"
+        return report, ""
 
     machine = os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()
     can_use_release = (target.game == "endfield" and (target.github_stable or target.mirror_stable)
@@ -670,8 +681,15 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                 report, fallback = native_update(action, port, target, log)
                 if fallback:
                     log(f"{target.label} · {fallback}，改用官方发布页")
-                    report = maintain_maaend_public(action, port, tools_root, target, report,
-                                                   maaend_release(public_release("endfield")), maaend_stages, env, log)
+                    if target.engine == "M7A":
+                        report = maintain_m7a(
+                            target.source, public_release("starrail"), action == "apply",
+                            lambda url, path: curl(url, env, destination=path),
+                            lambda: ensure_profiles_idle(port, {target.script_id}), log,
+                        )
+                    else:
+                        report = maintain_maaend_public(action, port, tools_root, target, report,
+                                                       maaend_release(public_release("endfield")), maaend_stages, env, log)
                 state = report.reason or ("已更新" if report.updated else "有新版" if report.available else "当前版本已是最新")
                 log(f"{target.label} · 本机 {report.current or '未知'} → 上游 {report.latest or '未知'} · {state}")
                 if (report.reason and not report.latest) or (action == "apply" and report.available and not report.updated):

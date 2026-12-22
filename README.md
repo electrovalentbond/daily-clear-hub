@@ -41,13 +41,13 @@
 | 用途 | 上游源码 | 安装脚本基线 |
 | --- | --- | --- |
 | 统一调度 | [AUTO-MAS](https://github.com/AUTO-MAS-Project/AUTO-MAS) | [`v5.8.0`](https://github.com/AUTO-MAS-Project/AUTO-MAS/releases/tag/v5.8.0) |
-| 崩坏 3 | [Maa_bbb](https://github.com/miaojiuqing/Maa_bbb) | [`v1.13.26`](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.26) |
-| 崩坏：星穹铁道 | [三月七小助手](https://github.com/moesnow/March7thAssistant) | [`v2026.11.22`](https://github.com/moesnow/March7thAssistant/releases/tag/v2026.11.22) |
+| 崩坏 3 | [Maa_bbb](https://github.com/miaojiuqing/Maa_bbb) | [`v1.13.28`](https://github.com/miaojiuqing/Maa_bbb/releases/tag/v1.13.28) |
+| 崩坏：星穹铁道 | [三月七小助手](https://github.com/moesnow/March7thAssistant) | [`v2026.12.20`](https://github.com/moesnow/March7thAssistant/releases/tag/v2026.12.20) |
 | 崩坏：星穹铁道（可选） | [StarRailAssistant](https://github.com/Shasnow/StarRailAssistant) | 按需单独配置 |
 | 绝区零 | [绝区零一条龙](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) | [`v2.6.1`](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/releases/tag/v2.6.1) |
 | 原神 | [BetterGI](https://github.com/babalae/better-genshin-impact) | [`0.67.0`](https://github.com/babalae/better-genshin-impact/releases/tag/0.67.0) |
 | 公主连结 B 服 | [pcr-script](https://github.com/Gibberer/pcr-script) | [`9ed60dd`](https://github.com/Gibberer/pcr-script/commit/9ed60dd67d8de750e28c31d8ba4255fa45ce2d9a) |
-| 崩坏学园 2 | [MaaBH2](https://github.com/freeze-12/MaaBH2) | [`v0.4.0`](https://github.com/freeze-12/MaaBH2/releases/tag/v0.4.0) |
+| 崩坏学园 2 | [MaaBH2](https://github.com/freeze-12/MaaBH2) | [`v0.4.1`](https://github.com/freeze-12/MaaBH2/releases/tag/v0.4.1) |
 | 崩坏学园 2（可选） | [Honkai2Automation](https://github.com/lolineet/Honkai2Automation) | 按需单独配置 |
 | 明日方舟：终末地 | [MaaEnd](https://github.com/MaaEnd/MaaEnd) | [`v3.5.0`](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0) |
 | NIKKE 国际服 | [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) | [`v1.2.0`](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.0) |

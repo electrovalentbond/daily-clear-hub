@@ -289,14 +289,15 @@ class MaaBh2SetupTests(unittest.TestCase):
             patch_project(self.interface)
         self.assertEqual(self.interface.read_bytes(), before)
 
-    def test_040_keeps_fallback_exit_and_existing_task_options(self):
-        self.project["version"] = "0.4.0"
-        self.write_interface()
-        self.assertTrue(patch_project(self.interface))
-        self.assertFalse(patch_project(self.interface))
-        battle = json.loads(self.interface.read_text(encoding="utf-8"))["task"][4]
-        self.assertEqual(battle["option"], self.battle["option"])
-        self.assertIn("日常_点活动返回", battle["pipeline_override"]["结束"]["next"])
+    def test_04x_keeps_fallback_exit_and_existing_task_options(self):
+        for version in ("0.4.0", "0.4.1"):
+            self.project["version"] = version
+            self.write_interface()
+            self.assertTrue(patch_project(self.interface))
+            self.assertFalse(patch_project(self.interface))
+            battle = json.loads(self.interface.read_text(encoding="utf-8"))["task"][4]
+            self.assertEqual(battle["option"], self.battle["option"])
+            self.assertIn("日常_点活动返回", battle["pipeline_override"]["结束"]["next"])
 
     def test_unsupported_version_is_not_modified(self):
         self.project["version"] = "0.3.7"
