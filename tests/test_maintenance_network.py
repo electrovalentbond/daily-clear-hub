@@ -50,6 +50,33 @@ class UpdateNetworkTest(TestCase):
                 network.curl("https://github.com/example/game/releases/download/v1/setup.exe", {}, destination=file)
             self.assertEqual(file.read_bytes(), b"new package")
 
+    @patch.object(network.time, "sleep")
+    def test_interrupted_download_restarts_cleanly(self, sleep):
+        codes = iter([56, 18, 0])
+
+        def run(command, **kwargs):
+            body = Path(command[command.index("--output") + 1])
+            self.assertFalse(body.exists())
+            code = next(codes)
+            body.write_bytes(b"partial" if code else b"complete")
+            return CompletedProcess(command, code, b"200 000")
+
+        with TemporaryDirectory() as temporary, patch.object(network.subprocess, "run", side_effect=run):
+            file = Path(temporary) / "package.zip"
+            network.curl("https://github.com/asset", {}, destination=file)
+            self.assertEqual(file.read_bytes(), b"complete")
+            self.assertEqual(sleep.call_count, 2)
+
+    @patch.object(network.time, "sleep")
+    def test_receive_errors_stop_after_three_attempts(self, sleep):
+        with TemporaryDirectory() as temporary, self.reply(56, b"200 000", body=b"partial") as run:
+            file = Path(temporary) / "package.zip"
+            file.write_bytes(b"old")
+            with self.assertRaises(network.UpdateHttpError):
+                network.curl("https://github.com/asset", {}, destination=file)
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual(file.read_bytes(), b"old")
+
     def test_returns_headers_for_head_and_body_for_get(self):
         headers = b"HTTP/2 200\r\nContent-Length: 8\r\n\r\n"
         with self.reply(0, b"200 000", headers=headers, body=b"\x00\xaa") as run:

@@ -9,7 +9,7 @@ from core.maintenance_mas import UpdateReport
 
 
 HUB = Path("/hub")
-TOOLS = Path("/tools")
+TOOLS = Path("/tools").absolute()
 HUB_SHA = "a" * 40
 UPSTREAM_SHA = "b" * 40
 
@@ -83,23 +83,23 @@ class MaintenanceTest(unittest.TestCase):
             ("MaaFWConfig", "h3", {"Info": {"Name": "崩坏 3"}}),
             ("MaaFWConfig", "pcr", {"Info": {"Name": "PCR"}, "Embedded": {"FollowSource": True}}),
             ("MaaFWConfig", "dod", {"Info": {"Name": "学园偶像大师"}}),
-            ("HSRConfig", "hsr", {"Info": {"Name": "星铁", "M7APath": "/three"}}),
-            ("BetterGIConfig", "bgi", {"Info": {"Name": "原神", "RootPath": "/bgi"}}),
-            ("ZzzOdConfig", "zzz", {"Info": {"Name": "绝区零", "RootPath": "/zzz"}}),
+            ("HSRConfig", "hsr", {"Info": {"Name": "星铁", "M7APath": str(TOOLS / "three")}}),
+            ("BetterGIConfig", "bgi", {"Info": {"Name": "原神", "RootPath": str(TOOLS / "bgi")}}),
+            ("ZzzOdConfig", "zzz", {"Info": {"Name": "绝区零", "RootPath": str(TOOLS / "zzz")}}),
         ]
         project = {
             "h3": {"github": "https://github.com/miaojiuqing/Maa_bbb", "version": "v1.13.22"},
             "pcr": {"name": "DailyClearPcr", "version": "1.4.0"},
             "dod": {"name": "DailyClearHubUuGakumas", "version": "v1.5.4"},
         }
-        source = {"h3": "/tools/Maa_bbb-v1.13.22", "pcr": "/tools/pcr-automas", "dod": "/tools/MaaGakumasu-v1.5.4-UU"}
+        source = {"h3": str(TOOLS / "Maa_bbb-v1.13.22"), "pcr": str(TOOLS / "pcr-automas"), "dod": str(TOOLS / "MaaGakumasu-v1.5.4-UU")}
         with (
             patch.object(maintenance, "_check_health"),
             patch.object(maintenance, "read_profiles", return_value=profiles),
             patch.object(maintenance, "_request", side_effect=lambda port, path, data, timeout:
                          {"code": 200, "data": {"project": project[data["scriptId"]]}}),
             patch.object(maintenance, "source_status", side_effect=lambda port, uid: {"sourcePath": source[uid]}),
-            patch.object(maintenance, "read_json", return_value={"pcr_root": "/tools/pcr-script"}),
+            patch.object(maintenance, "read_json", return_value={"pcr_root": str(TOOLS / "pcr-script")}),
             patch.object(maintenance, "git_value", return_value=HUB_SHA),
         ):
             targets = maintenance.discover(36163, TOOLS)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -79,11 +80,19 @@ def curl(url: str, env: dict, *, destination: Path | None = None, head: bool = F
                 arguments += ["--max-filesize", str(_METADATA_LIMIT)]
         else:
             arguments += ["--max-time", "1800"]
-        try:
-            reply = subprocess.run([*arguments, url], env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                                   timeout=2000 if destination is not None else 95)
-        except subprocess.TimeoutExpired as exc:
-            raise UpdateHttpError(url, 28, 0, 0, {}) from exc
+        deadline = time.monotonic() + (2000 if destination is not None else 95)
+        for attempt in range(3):
+            try:
+                reply = subprocess.run([*arguments, url], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                       timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired as exc:
+                raise UpdateHttpError(url, 28, 0, 0, {}) from exc
+            # curl --retry can miss partial transfers and receive errors after HTTP 200.
+            if destination is None or reply.returncode not in (18, 56) or attempt == 2:
+                break
+            body.unlink(missing_ok=True)
+            headers.unlink(missing_ok=True)
+            time.sleep(2 ** attempt)
         response = re.fullmatch(rb"([0-9]{3}) ([0-9]{3})", reply.stdout.strip())
         status, connect = map(int, response.groups()) if response is not None else (0, 0)
         raw_headers = headers.read_bytes() if headers.exists() else b""
