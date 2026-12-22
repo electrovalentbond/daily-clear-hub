@@ -364,9 +364,41 @@ def install_hub_game(root: Path, tools_root: Path, port: int, game: str, with_uu
         return read_json(result).get(game, {})
 
 
+def shortcut_root(game: str, source: Path | None) -> Path | None:
+    key = {"nikke": "nkas_root", "dotabyss": "dotabyss_root", "pcr": "pcr_root"}.get(game)
+    if key and source:
+        return absolute_path(read_json(source / "local.json").get(key))
+    return source
+
+
+def update_shortcuts(tools_root: Path, previous: Path | None, current: Path | None, log) -> None:
+    if os.name != "nt" or not previous or not current or previous == current:
+        return
+    try:
+        root = tools_root.resolve()
+        old, new = previous.resolve(), current.resolve()
+        if (old == new or root in (old, new) or not old.is_relative_to(root)
+                or not new.is_relative_to(root) or not new.is_dir() or not old.is_dir()):
+            return
+        script = Path(__file__).resolve().parents[1] / "scripts" / "update_desktop_shortcuts.ps1"
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-File", str(script), "-Previous", str(old), "-Current", str(new)],
+            capture_output=True, stdin=subprocess.DEVNULL, timeout=30,
+        )
+        count = result.stdout.splitlines().count(b"UPDATED")
+        if count:
+            log(f"已切换 {count} 个桌面快捷方式到 {new.name}")
+        if result.returncode:
+            log("部分桌面快捷方式未能切换，请检查快捷方式目标")
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        log("桌面快捷方式检查失败，请检查快捷方式目标")
+
+
 def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log, upstream=None) -> str:
     game = targets[0].game
     ensure_profiles_idle(port, {item.script_id for item in targets})
+    previous = {t.script_id: shortcut_root(game, t.source) for t in targets}
     install = install_hub_game(root, tools_root, port, game, any(item.with_uu for item in targets), env, log, upstream)
     base_source = absolute_path(install.get("source"))
     installed_version = hub_source_version(game, base_source) if under(base_source, tools_root) else ""
@@ -388,6 +420,7 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
                 raise ValueError(f"{target.label} · 当前版本 {target.current or '未知'} 无法切换到原版 {installed_version}")
     if game == "nikke":
         log("已刷新 NKAS 本机适配器和托管配置")
+        update_shortcuts(tools_root, previous[targets[0].script_id], shortcut_root(game, base_source), log)
     else:
         for target in targets:
             source = absolute_path(install.get("uu")) if target.with_uu else base_source
@@ -404,6 +437,7 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
                 log(f"{target.label} · 已恢复原版 MaaEnd {installed_version}")
             else:
                 log(f"{target.label} · 已同步 Hub 安装的版本和资源")
+            update_shortcuts(tools_root, previous[target.script_id], shortcut_root(game, source), log)
             if game in {"bhxy2", "pcr"}:
                 ensure_profiles_idle(port, {target.script_id})
                 bind_shutdown_check(port, root, target.script_id, log)
@@ -504,6 +538,7 @@ def maintain_maabbb(action, port, tools_root, target, release, tag_source, stage
     if version_tuple(installed) != candidate:
         raise ValueError(f"Maa_bbb 导入后版本核对失败（目标 {tag}，托管当前 {installed or '未知'}，来源 {source}）")
     check_maabbb_patch(source / MAA_BBB_PATCH_FILE, maabbb_copy_file(port, target.script_id))
+    update_shortcuts(tools_root, target.source, source, log)
     log(f"{target.label} · 已更新至 {tag}，乐土补丁文件校验通过 · 来源 {source}")
 
 
@@ -564,6 +599,7 @@ def maintain_maaend_public(action, port, tools_root, target, report, release, st
     installed = str(project.get("version") or "")
     if version_tuple(installed) != candidate:
         raise ValueError(f"MaaEnd 导入后版本核对失败（目标 {release.tag}，托管当前 {installed or '未知'}）")
+    update_shortcuts(tools_root, target.source, stages[release.tag], log)
     return UpdateReport(installed, release.tag, False, True)
 
 
