@@ -290,7 +290,7 @@ class MaaBh2SetupTests(unittest.TestCase):
         self.assertEqual(self.interface.read_bytes(), before)
 
     def test_04x_keeps_fallback_exit_and_existing_task_options(self):
-        for version in ("0.4.0", "0.4.1"):
+        for version in ("0.4.0", "0.4.1", "0.4.2"):
             self.project["version"] = version
             self.write_interface()
             self.assertTrue(patch_project(self.interface))

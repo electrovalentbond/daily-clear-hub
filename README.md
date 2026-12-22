@@ -50,7 +50,7 @@
 | 崩坏学园 2 | [MaaBH2](https://github.com/freeze-12/MaaBH2) | [`v0.4.1`](https://github.com/freeze-12/MaaBH2/releases/tag/v0.4.1) |
 | 崩坏学园 2（可选） | [Honkai2Automation](https://github.com/lolineet/Honkai2Automation) | 按需单独配置 |
 | 明日方舟：终末地 | [MaaEnd](https://github.com/MaaEnd/MaaEnd) | [`v3.5.0`](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0) |
-| NIKKE 国际服 | [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) | [`v1.2.0`](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.0) |
+| NIKKE 国际服 | [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) | [`v1.2.1`](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.1) |
 | 学园偶像大师 | [MaaGakumasu](https://github.com/SuperWaterGod/MaaGakumasu) | [`v1.6.0`](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.6.0) |
 | Dot Abyss | [MaaDotAbyss](https://github.com/Azure-Sora/MaaDotAbyss) | [`29bceee`](https://github.com/Azure-Sora/MaaDotAbyss/commit/29bceee620e4c4fd37a7380816724c1d8f6944a5) |
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -297,10 +298,10 @@ def merge_overrides(task: dict, fields_by_node: dict, previous_versions: tuple[d
 
 def patch_project(interface: Path) -> bool:
     project = json.loads(interface.read_text(encoding="utf-8-sig"))
-    if not isinstance(project, dict) or (
-        project.get("name"), project.get("version")
-    ) not in {("MaaBh2", "0.3.9"), ("MaaBh2", "0.4.0"), ("MaaBh2", "0.4.1")}:
-        raise ValueError("MaaBH2 修复需要 0.3.9、0.4.0 或 0.4.1 的 interface.json")
+    version = project.get("version") if isinstance(project, dict) else None
+    if (not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+            or tuple(map(int, version.split("."))) < (0, 3, 9) or project.get("name") != "MaaBh2"):
+        raise ValueError("MaaBH2 修复需要 0.3.9 或以上版本的 interface.json")
 
     tasks = project.get("task")
     if not isinstance(tasks, list):
@@ -339,7 +340,9 @@ def main() -> None:
     args = parser.parse_args()
     try:
         applied = patch_project(args.interface)
-    except (OSError, ValueError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
+        parser.exit(2, f"DCH_INCOMPATIBLE {exc}\n")
+    except OSError as exc:
         parser.exit(1, f"{exc}\n")
     print("已应用 MaaBH2 登录、弹窗与战斗结算修复" if applied else "MaaBH2 修复已存在")
 

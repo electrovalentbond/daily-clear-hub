@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 from core import maintenance
+from scripts.check_upstream import check as check_layout
 from core.maintenance_mas import UpdateReport
 
 
@@ -12,6 +13,13 @@ HUB = Path("/hub")
 TOOLS = Path("/tools").absolute()
 HUB_SHA = "a" * 40
 UPSTREAM_SHA = "b" * 40
+
+
+def release(game, tag):
+    name = maintenance._HUB_ASSETS[game](tag)
+    url = f"https://github.com/{maintenance.REPOSITORIES[game]}/releases/download/{tag}/{name}"
+    return {"tag_name": tag, "assets": [{"name": name, "browser_download_url": url,
+                                       "size": 123, "digest": "sha256:" + "a" * 64}]}
 
 
 class MaintenanceTest(unittest.TestCase):
@@ -319,9 +327,10 @@ class MaintenanceTest(unittest.TestCase):
             patch.object(maintenance, "discover", return_value=targets),
             patch.object(maintenance, "ensure_profiles_idle") as idle,
             patch.object(maintenance, "pull_hub") as pull,
-            patch.object(maintenance, "apply_hub", side_effect=["1.5.4", HUB_SHA, "0.3.9"]) as apply,
+            patch.object(maintenance, "apply_hub", side_effect=["1.6.0", UPSTREAM_SHA, "0.3.9"]) as apply,
             patch.object(maintenance, "curl", side_effect=[
-                b'{"tag_name":"v1.6.0"}', json.dumps({"sha": UPSTREAM_SHA}).encode(), b'{"tag_name":"v0.3.9"}',
+                json.dumps(release("gakumas", "v1.6.0")).encode(), json.dumps({"sha": UPSTREAM_SHA}).encode(),
+                json.dumps(release("bhxy2", "v0.3.9")).encode(),
             ]) as fetch,
         ):
             self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
@@ -332,12 +341,8 @@ class MaintenanceTest(unittest.TestCase):
         self.assertEqual(apply.call_args.args[4]["HTTPS_PROXY"], proxy)
         self.assertEqual(fetch.call_count, 3)
         self.assertTrue(all(item.args[1]["HTTPS_PROXY"] == proxy for item in fetch.call_args_list))
-        self.assertEqual(log.call_args_list[-4:], [
-            call("本轮需 Hub 兼容的上游更新 · 2 项"),
-            call("学园偶像大师 · Hub 已适配 1.5.4 → 上游 v1.6.0"),
-            call(f"PCR · Hub 已适配 {HUB_SHA[:12]} → 上游 {UPSTREAM_SHA[:12]}"),
-            call("本轮开始更新结束，0 项无法完成"),
-        ])
+        self.assertEqual([item.args[-1] for item in apply.call_args_list],
+                         [("v1.6.0", "a" * 64), (UPSTREAM_SHA, ""), ("v0.3.9", "a" * 64)])
 
     def test_gakumas_comparison_installs_from_hub_without_updating_the_regular_profile(self):
         regular = maintenance.Target("gakumas", "regular", "学偶", "hub", "v1.6.0")
@@ -388,21 +393,22 @@ class MaintenanceTest(unittest.TestCase):
             }):
                 self.assertIsNone(maintenance.mfw_target(36163, "test-profile", {}, target.label, TOOLS))
 
-    def test_hub_summary_advises_when_upstream_version_is_unavailable(self):
+    def test_network_error_is_not_a_compatibility_warning(self):
         target = maintenance.Target("bhxy2", "bh2", "崩坏 2", "hub", "0.3.6")
         log = Mock()
         with (
             patch.object(maintenance, "discover", return_value=[target]),
             patch.object(maintenance, "ensure_profiles_idle"),
             patch.object(maintenance, "pull_hub"),
-            patch.object(maintenance, "apply_hub", return_value="0.3.9"),
+            patch.object(maintenance, "apply_hub", return_value="0.3.9") as install,
             patch.object(maintenance, "curl", side_effect=ValueError("网络超时")),
         ):
-            self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
+            self.assertFalse(maintenance.operate("apply", 36163, TOOLS, HUB,
                             {"selected": [target.id], "proxy": "http://127.0.0.1:7890"}, log))
+        install.assert_not_called()
         self.assertEqual(log.call_args_list[-2:], [
-            call("崩坏 2 · 无法确认是否需要 Hub 兼容 · 网络超时"),
-            call("本轮开始更新结束，0 项无法完成"),
+            call("崩坏 2 · 网络超时"),
+            call("本轮开始更新结束，1 项无法完成"),
         ])
 
     def test_hub_summary_falls_back_to_release_pages_and_git_after_rate_limit(self):
@@ -415,33 +421,41 @@ class MaintenanceTest(unittest.TestCase):
             "https://api.github.com/repos/freeze-12/MaaBH2/releases/latest", 22, 403, 0,
             {"x-ratelimit-remaining": "0"},
         )
-        headers = (b"HTTP/2 302\r\nLocation: https://github.com/freeze-12/MaaBH2/releases/tag/v0.3.9\r\n\r\n"
-                   b"HTTP/2 200\r\n\r\n")
         log = Mock()
         with (
             patch.object(maintenance, "discover", return_value=targets),
             patch.object(maintenance, "ensure_profiles_idle"),
             patch.object(maintenance, "pull_hub"),
-            patch.object(maintenance, "apply_hub", side_effect=["0.3.6", HUB_SHA]),
-            patch.object(maintenance, "curl", side_effect=[denied, headers]) as fetch,
+            patch.object(maintenance, "apply_hub", side_effect=["0.3.9", UPSTREAM_SHA]) as install,
+            patch.object(maintenance, "curl", side_effect=denied) as fetch,
+            patch.object(maintenance, "public_latest_release", return_value=release("bhxy2", "v0.3.9")) as page,
             patch.object(maintenance.subprocess, "run", return_value=Mock(
                 returncode=0, stdout=UPSTREAM_SHA.encode() + b"\tHEAD\n",
             )) as git,
         ):
             self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
                             {"selected": [target.id for target in targets], "proxy": proxy}, log))
-        self.assertEqual(fetch.call_count, 2)
-        self.assertEqual(fetch.call_args.args[0], "https://github.com/freeze-12/MaaBH2/releases/latest")
-        self.assertEqual(fetch.call_args.args[1]["HTTPS_PROXY"], proxy)
-        self.assertTrue(fetch.call_args.kwargs["head"])
+        fetch.assert_called_once()
+        page.assert_called_once()
         self.assertEqual(git.call_args.args[0][-2:], ["https://github.com/Azure-Sora/MaaDotAbyss.git", "HEAD"])
         self.assertEqual(git.call_args.kwargs["env"]["HTTPS_PROXY"], proxy)
-        self.assertEqual(log.call_args_list[-4:], [
-            call("本轮需 Hub 兼容的上游更新 · 2 项"),
-            call("崩坏 2 · Hub 已适配 0.3.6 → 上游 v0.3.9"),
-            call(f"点渊 · Hub 已适配 {HUB_SHA[:12]} → 上游 {UPSTREAM_SHA[:12]}"),
-            call("本轮开始更新结束，0 项无法完成"),
-        ])
+        self.assertEqual([item.args[-1] for item in install.call_args_list],
+                         [("v0.3.9", "a" * 64), (UPSTREAM_SHA, "")])
+
+    def test_nkas_uses_latest_official_full_package_and_blocks_downgrades(self):
+        target = maintenance.Target("nikke", "n", "NKAS", "hub", "v1.2.1")
+        for tag, allowed in [("v1.2.2", True), ("v1.2.0", False)]:
+            with (
+                patch.object(maintenance, "discover", return_value=[target]),
+                patch.object(maintenance, "ensure_profiles_idle"),
+                patch.object(maintenance, "apply_hub", return_value=tag) as install,
+                patch.object(maintenance, "curl", return_value=json.dumps(release("nikke", tag)).encode()),
+            ):
+                self.assertTrue(maintenance.operate("apply", 36163, TOOLS, HUB,
+                               {"selected": [target.id]}, Mock(), pulled=True))
+                self.assertEqual(install.called, allowed)
+                if allowed:
+                    self.assertEqual(install.call_args.args[-1], (tag, "a" * 64))
 
     def test_endfield_falls_back_to_verified_release_when_native_github_is_rate_limited(self):
         target = maintenance.Target("endfield", "end", "终末地", "mfw", "v3.4.0", github_stable=True)
@@ -528,6 +542,43 @@ class MaintenanceTest(unittest.TestCase):
             sync.assert_called_once_with(36163, "end", source)
             self.assertIn(call("终末地 · 已恢复原版 MaaEnd v3.5.0"), log.call_args_list)
 
+    def test_nkas_changed_scheduler_signature_is_incompatible(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            entry = Path(temporary) / "main.py"
+            entry.write_text(
+                "class NikkeAutoScript:\n"
+                "    def __init__(self, config_name): pass\n"
+                "    def start(self): pass\n"
+                "    def _loop(self): pass\n"
+                "    def _post_action(self): pass\n"
+                "    def get_next_task(self): pass\n"
+                "    def run(self, command): pass\n"
+            )
+            with self.assertRaisesRegex(ValueError, "signature"):
+                check_layout("nikke", entry, "v1.2.2")
+
+    def test_mfw_rejects_wrong_package_version_before_patching(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            entry = Path(temporary) / "interface.json"
+            entry.write_text('{"name":"MaaBh2","version":"0.4.2"}')
+            check_layout("bhxy2", entry, "v0.4.2")
+            with self.assertRaisesRegex(ValueError, "version"):
+                check_layout("bhxy2", entry, "v0.4.3")
+
+    def test_only_layout_or_patch_conflicts_request_hub_changes_before_sync(self):
+        target = maintenance.Target("bhxy2", "bh2", "崩坏 2", "hub", "0.4.1")
+        for error, message in [(b"DCH_INCOMPATIBLE", "请先修改 Hub 适配后再更新"),
+                               (b"SHA-256 mismatch", "校验失败"), (b"Download failed", "下载失败")]:
+            with (
+                self.subTest(error=error),
+                patch.object(maintenance, "ensure_profiles_idle"),
+                patch.object(maintenance.subprocess, "run", return_value=Mock(returncode=1, stderr=error)),
+                patch.object(maintenance, "sync_source") as sync,
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                maintenance.apply_hub(HUB, TOOLS, 36163, [target], {}, Mock(), ("v0.4.2", "a" * 64))
+            sync.assert_not_called()
+
     def test_hub_update_keeps_ids_when_retargeting_managed_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -547,6 +598,8 @@ class MaintenanceTest(unittest.TestCase):
                 result = Path(command[command.index("-ResultFile") + 1])
                 result.write_text(json.dumps({"gakumas": {"source": str(new), "uu": str(same)}}))
                 self.assertIn("-WithUu", command)
+                self.assertEqual(command[command.index("-UpstreamVersion") + 1], "v1.5.5")
+                self.assertEqual(command[command.index("-UpstreamHash") + 1], "a" * 64)
                 return Mock(returncode=0)
 
             with (
@@ -554,7 +607,7 @@ class MaintenanceTest(unittest.TestCase):
                 patch.object(maintenance.subprocess, "run", side_effect=process),
                 patch.object(maintenance, "sync_source") as sync,
             ):
-                installed = maintenance.apply_hub(HUB, root, 36163, targets, {}, Mock())
+                installed = maintenance.apply_hub(HUB, root, 36163, targets, {}, Mock(), ("v1.5.5", "a" * 64))
             self.assertEqual(installed, "1.5.5")
             idle.assert_called_once_with(36163, {"regular", "variant"})
             self.assertEqual(sync.call_args_list, [call(36163, "regular", new), call(36163, "variant", None)])

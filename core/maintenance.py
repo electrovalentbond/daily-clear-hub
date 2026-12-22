@@ -28,6 +28,7 @@ from core.maintenance_maaend import (
 )
 from core.maintenance_m7a import M7A_REPO, M7A_ZIP, maintain_m7a
 from core.maintenance_mas import UpdateReport, hsr_update, mfw_update, source_status, sync_source
+from core.maintenance_mfw_archive import official_zip_release
 from core.maintenance_network import UpdateHttpError, curl
 from core.pcr_setup import PCR_LEGACY_REVISION
 from scripts.gakumas_compare import PROJECTS as GAKUMAS_COMPARISONS, VERSION as GAKUMAS_COMPARISON_VERSION
@@ -53,7 +54,13 @@ _MFW_GITHUB_RATE_LIMIT = re.compile(r"github release.*\bhttp (?:403\b.*\brate li
 _MIRROR_CHECK_OFFLINE = re.compile(
     r"MirrorChyan update check failed:\s*(?:All connection attempts failed|ConnectTimeout|ConnectError)\b", re.I,
 )
+_HUB_ASSETS = {
+    "nikke": lambda tag: f"NKAS_{tag}_full-cn.7z",
+    "bhxy2": lambda tag: f"MaaBH2-{tag}-win-x64.zip",
+    "gakumas": lambda tag: f"MaaGakumasu-win-x86_64-{tag}.zip",
+}
 _PUBLIC_RELEASE_ASSETS = {
+    **_HUB_ASSETS,
     "starrail": lambda tag: M7A_ZIP,
     "honkai3": lambda tag: f"Maa_bbb-win-x86_64-{tag}.zip",
     "endfield": lambda tag: f"MaaEnd-win-x86_64-{tag}.zip",
@@ -64,7 +71,7 @@ MODE_TEXT = {
     "maabbb": "Maa_bbb GitHub 正式版（检查乐土补丁）",
     "hsr": "AUTO-MAS 星铁程序更新",
     "bettergi": "BetterGI 正式版安装程序",
-    "hub": "更新 Hub 并应用已适配的版本",
+    "hub": "更新 Hub 并自动安装上游版本",
     "compare": "安装并导入固定版本的独立对照托管",
     "source": "由托管来源目录维护",
     "zzz": "更新入口在一条龙启动器",
@@ -307,9 +314,9 @@ def github_commit(repo: str, ref: str, env: dict) -> str:
 def pull_hub(root: Path, env: dict, log) -> bool:
     origin = git_value(root, "remote", "get-url", "origin").casefold().removesuffix(".git")
     if origin not in {f"https://github.com/{HUB_REPO}", f"git@github.com:{HUB_REPO}", f"ssh://git@github.com/{HUB_REPO}"}:
-        raise ValueError("Hub 的 origin 需要指向官方仓库，以便应用 Hub 已适配的更新")
+        raise ValueError("Hub 的 origin 需要指向官方仓库，以便自动更新")
     if git_value(root, "branch", "--show-current") != "main":
-        raise ValueError("请使用 Hub 的 main 分支应用已适配的更新")
+        raise ValueError("请使用 Hub 的 main 分支应用更新")
     log("正在拉取 Daily Clear Hub 的 main 分支")
     before = git_value(root, "rev-parse", "HEAD")
     reply = subprocess.run(["git.exe", "-C", str(root), "pull", "--ff-only", "origin", "main"],
@@ -329,7 +336,7 @@ def ensure_profiles_idle(port: int, script_ids: set[str]) -> None:
         raise ValueError("目标托管正在运行，等它结束后重试更新")
 
 
-def install_hub_game(root: Path, tools_root: Path, port: int, game: str, with_uu: bool, env: dict, log) -> dict:
+def install_hub_game(root: Path, tools_root: Path, port: int, game: str, with_uu: bool, env: dict, log, upstream=None) -> dict:
     with TemporaryDirectory(prefix="dch-maintenance-") as temporary:
         result = Path(temporary) / "result.json"
         command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
@@ -337,19 +344,40 @@ def install_hub_game(root: Path, tools_root: Path, port: int, game: str, with_uu
                    "-ToolsRoot", str(tools_root), "-AutoMasPort", str(port), "-ResultFile", str(result)]
         if with_uu:
             command += ["-WithUu"]
-        log(f"正在安装 Hub 已适配的版本和资源（{game}）")
+        if upstream:
+            version, digest = upstream
+            command += ["-UpstreamVersion", version]
+            if digest:
+                command += ["-UpstreamHash", digest]
+            log(f"{game} · 安装上游 {version[:12]} 并应用 Hub 配置")
+        else:
+            log(f"正在安装 Hub 固定版本（{game}）")
         process = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
         if process.returncode:
+            if b"SHA-256 mismatch" in process.stderr:
+                raise ValueError("发布包 SHA-256 校验失败，已停止安装")
+            if b"Download failed" in process.stderr:
+                raise ValueError("上游发布包下载失败，请检查网络后重试")
+            if b"DCH_INCOMPATIBLE" in process.stderr:
+                raise ValueError("上游项目结构或补丁不兼容，请先修改 Hub 适配后再更新")
             raise ValueError(f"Hub 安装步骤失败（PowerShell {process.returncode}），可用同一仓库的安装命令检查具体原因")
         return read_json(result).get(game, {})
 
 
-def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log) -> str:
+def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], env: dict, log, upstream=None) -> str:
     game = targets[0].game
     ensure_profiles_idle(port, {item.script_id for item in targets})
-    install = install_hub_game(root, tools_root, port, game, any(item.with_uu for item in targets), env, log)
+    install = install_hub_game(root, tools_root, port, game, any(item.with_uu for item in targets), env, log, upstream)
     base_source = absolute_path(install.get("source"))
     installed_version = hub_source_version(game, base_source) if under(base_source, tools_root) else ""
+    if upstream:
+        expected = upstream[0]
+        if game in REVISION_PROJECTS:
+            matches = installed_version == expected
+        else:
+            matches = version_tuple(installed_version) == version_tuple(expected)
+        if not matches:
+            raise ValueError(f"安装版本核对失败，预期 {expected}，实际 {installed_version or '未知'}")
     if game == "endfield":
         candidate = version_tuple(installed_version)
         if candidate is None or not is_stock_maaend(read_json(base_source / "interface.json")):
@@ -663,7 +691,6 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
     if pulled:
         ensure_profiles_idle(port, hub_profiles)
     processed_hub_games = set()
-    installed_hub_projects = []
     maa_stages = {}
     maaend_stages = {}
     for target in targets:
@@ -704,8 +731,27 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                 if target.mode == "compare":
                     apply_comparisons(hub_root, tools_root, port, profiles, env, log)
                 else:
-                    installed = apply_hub(hub_root, tools_root, port, profiles, env, log)
-                    installed_hub_projects.append((target, installed))
+                    upstream = None
+                    if target.game in LOCAL_PROJECTS:
+                        metadata = remote(target.game)
+                        if target.game in REVISION_PROJECTS:
+                            sha = metadata.get("sha")
+                            if not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{40}", sha):
+                                raise ValueError("上游未返回有效提交")
+                            upstream = sha, ""
+                        else:
+                            tag = metadata.get("tag_name")
+                            name = _HUB_ASSETS[target.game](tag)
+                            release = official_zip_release(metadata, target.game, REPOSITORIES[target.game], name=name)
+                            latest_version = version_tuple(release.tag)
+                            if any((current := version_tuple(item.current)) and current > latest_version
+                                   for item in profiles):
+                                log(f"{target.label} · 本机版本高于上游 {tag}，跳过降级")
+                                continue
+                            upstream = release.tag, release.digest
+                    installed = apply_hub(hub_root, tools_root, port, profiles, env, log, upstream)
+                    if upstream:
+                        log(f"{target.label} · 已核对上游版本 {installed[:12]}")
             elif action == "apply" and target.mode == "bettergi":
                 ensure_profiles_idle(port, {target.script_id})
                 installed = update_bettergi(target.source, remote(target.game), lambda url, path: curl(url, env, destination=path), log)
@@ -724,31 +770,6 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                 log("无法确认当前后台更新是否已结束，已暂停本次剩余更新")
                 break
 
-    pending = []
-    for target, installed in installed_hub_projects:
-        try:
-            if not installed:
-                raise ValueError("缺少本轮安装的版本信息")
-            revision = target.game in REVISION_PROJECTS
-            latest = str(remote(target.game).get("sha" if revision else "tag_name") or "")
-            if not latest:
-                raise ValueError("上游未返回版本信息")
-            if revision:
-                if not latest.startswith(installed):
-                    pending.append((target.label, installed[:12], latest[:12]))
-            else:
-                local_version, upstream_version = version_tuple(installed), version_tuple(latest)
-                if local_version is None or upstream_version is None:
-                    raise ValueError(f"无法比较版本 {installed} 和 {latest}")
-                if upstream_version > local_version:
-                    pending.append((target.label, installed, latest))
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            log(f"{target.label} · 无法确认是否需要 Hub 兼容 · {exc}")
-
-    if pending:
-        log(f"本轮需 Hub 兼容的上游更新 · {len(pending)} 项")
-        for label, installed, latest in pending:
-            log(f"{label} · Hub 已适配 {installed} → 上游 {latest}")
     log(f"本轮{MAINT_NAMES[action]}结束，{failures} 项无法完成")
     return failures == 0
 

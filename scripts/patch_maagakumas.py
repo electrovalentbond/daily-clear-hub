@@ -48,7 +48,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("interface", type=Path)
     args = parser.parse_args()
-    patch(args.interface)
+    try:
+        patch(args.interface)
+    except (FileNotFoundError, ValueError, KeyError, TypeError) as exc:
+        parser.exit(2, f"DCH_INCOMPATIBLE {exc}\n")
 
 
 if __name__ == "__main__":

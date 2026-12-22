@@ -1,4 +1,4 @@
-"""Run the due tasks of one NKAS v1.2.0 profile using its native scheduler."""
+"""Run the due tasks of one NKAS profile using its native scheduler."""
 
 import logging
 import os

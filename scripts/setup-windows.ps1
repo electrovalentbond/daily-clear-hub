@@ -10,6 +10,8 @@ param(
     [int]$AutoMasPort = $(if ($env:AUTO_MAS_HTTP_PORT) { $env:AUTO_MAS_HTTP_PORT } else { 36163 }),
     [switch]$WithUu,
     [switch]$MaintenanceOnly,
+    [string]$UpstreamVersion,
+    [string]$UpstreamHash,
     [string]$ResultFile
 )
 
@@ -125,6 +127,9 @@ function Find-ReleaseEntry([string]$Root, [string]$Filename) {
     }
     $Entries = @(Get-ChildItem -LiteralPath $Root -Filter $Filename -File -Recurse | Select-Object -First 2)
     if ($Entries.Count -ne 1) {
+        if ($UpstreamVersion -and $Filename -eq $Releases[$Games[0]].Entry) {
+            throw "DCH_INCOMPATIBLE expected one $Filename"
+        }
         throw "Expected one $Filename under $Root. Check the existing installation or choose another -ToolsRoot."
     }
     return $Entries[0].FullName
@@ -139,7 +144,18 @@ function Install-ArchiveRelease([hashtable]$Release) {
     }
 
     $Archive = Join-Path $Downloads ([IO.Path]::GetFileName($Release.Url))
-    Receive-Asset $Release.Url $Archive $Release.Sha256
+    if ($Release.GitUrl) {
+        # Fetch the exact Git object before creating a local source archive.
+        $Repo = Join-Path $Downloads "$($Games[0]).git"
+        Invoke-CheckedNative 'git.exe' @('init', '--bare', $Repo) | Out-Host
+        Invoke-CheckedNative 'git.exe' @('-C', $Repo, 'fetch', '--depth=1', $Release.GitUrl, $UpstreamVersion) | Out-Host
+        $Fetched = Invoke-CheckedNative 'git.exe' @('-C', $Repo, 'rev-parse', 'FETCH_HEAD')
+        if ($Fetched -cne $UpstreamVersion) { throw 'Upstream commit mismatch.' }
+        Invoke-CheckedNative 'git.exe' @('-C', $Repo, 'archive', '--format=zip', '-o', $Archive, $Fetched)
+        $Release.Sha256 = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash
+    } else {
+        Receive-Asset $Release.Url $Archive $Release.Sha256
+    }
     # Record incomplete extraction before creating the destination so reruns can repair it.
     [IO.File]::WriteAllText($Pending, $Release.Sha256)
     Write-Host "Extracting $Archive to $Destination"
@@ -207,10 +223,10 @@ $Releases = @{
         Sha256 = 'fc98f85eae2bce207073ab15744d3ae33654496132f5d14905a1e57482deb1ea'
     }
     nikke = @{
-        Folder = 'NKAS-v1.2.0'
+        Folder = 'NKAS-v1.2.1'
         Entry = 'main.py'
-        Url = 'https://github.com/megumiss/NIKKEAutoScript/releases/download/v1.2.0/NKAS_v1.2.0_full-cn.7z'
-        Sha256 = '6909345d55ec61161cd0a1978d23ef61a6d608d6be42040fe42b3b298d6ab735'
+        Url = 'https://github.com/megumiss/NIKKEAutoScript/releases/download/v1.2.1/NKAS_v1.2.1_full-cn.7z'
+        Sha256 = '01ea0d4a5bd423be4fc33577915f9c69f0c0c258fc9dffa78acaa0ce59a134bf'
     }
     gakumas = @{
         Folder = 'MaaGakumasu-v1.6.0'
@@ -230,6 +246,44 @@ $Releases = @{
         Url = "https://github.com/Azure-Sora/MaaDotAbyss/archive/$DotAbyssRevision.zip"
         Sha256 = 'd2ebca14eeda8d7ca442bf892e5aa16103311c7ca60a61af78a61003e83f90d6'
     }
+}
+
+if ($UpstreamVersion) {
+    if ($Games.Count -ne 1) { throw 'Select one project for an upstream update.' }
+    $Key = $Games[0]
+    $Spec = $Releases[$Key]
+    if ($Key -in @('pcr', 'dotabyss')) {
+        if ($UpstreamVersion -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid upstream revision.' }
+        if ($Key -eq 'pcr') {
+            $Pinned = $PcrRevision
+            $PcrRevision = $UpstreamVersion
+            $Prefix = 'pcr-script'
+        } else {
+            $Pinned = $DotAbyssRevision
+            $DotAbyssRevision = $UpstreamVersion
+            $Prefix = 'MaaDotAbyss'
+        }
+        if ($Pinned -ne $UpstreamVersion) {
+            $Spec.Folder = "$Prefix-$UpstreamVersion"
+            $Spec.GitUrl = ($Spec.Url -split '/archive/')[0] + '.git'
+            $Spec.Url = $Spec.Url.Replace($Pinned, $UpstreamVersion)
+        }
+    } elseif ($Key -in @('nikke', 'bhxy2', 'gakumas')) {
+        if ($UpstreamVersion -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $UpstreamHash -notmatch '^[a-f0-9]{64}$') {
+            throw 'Invalid upstream release.'
+        }
+        $Pattern = 'v[0-9]+\.[0-9]+\.[0-9]+'
+        $Spec.Folder = $Spec.Folder -replace $Pattern, $UpstreamVersion
+        $Spec.Url = $Spec.Url -replace $Pattern, $UpstreamVersion
+        $Spec.Sha256 = $UpstreamHash
+    } else { throw 'Unsupported upstream project.' }
+}
+
+function Test-UpstreamLayout([string]$Name, [string]$Entry) {
+    if (-not $UpstreamVersion) { return }
+    & $HubPython (Join-Path $PSScriptRoot 'check_upstream.py') $Name $Entry $UpstreamVersion
+    if ($LASTEXITCODE -eq 2) { throw "DCH_INCOMPATIBLE $Name layout changed" }
+    if ($LASTEXITCODE -ne 0) { throw "Could not check $Name" }
 }
 
 function Install-BetterGI {
@@ -257,6 +311,7 @@ function Prepare-Pcr {
         $Project = Split-Path -Parent (Install-ArchiveRelease $Releases.pcr)
     }
 
+    Test-UpstreamLayout 'pcr' (Join-Path $Project 'daily_task.py')
     $Python = Get-ProjectPython $Project
     Invoke-CheckedNative $Python @(
         '-m', 'pip', 'install', '--disable-pip-version-check', '-r', (Join-Path $Project 'requirements.txt')
@@ -295,6 +350,7 @@ function Prepare-Nkas {
         throw 'NKAS requires an ASCII installation path. Use -ToolsRoot C:\Tools\DailyAutomation.'
     }
     $Project = Split-Path -Parent (Install-ArchiveRelease $Releases.nikke)
+    Test-UpstreamLayout 'nikke' (Join-Path $Project 'main.py')
     $NkasPython = Join-Path $Project 'toolkit\python.exe'
     if (-not (Test-Path -LiteralPath $NkasPython -PathType Leaf)) {
         throw "Missing NKAS bundled Python at $NkasPython. Check installation directory $Project."
@@ -419,6 +475,7 @@ function Add-GakumasShutdown([string]$Interface) {
 function Prepare-Gakumas([string]$Game) {
     $Release = $Releases[$Game]
     $Interface = Install-ArchiveRelease $Release
+    Test-UpstreamLayout $Game $Interface
     Add-DmmLaunch 'gakumas' $Interface
     Add-GakumasShutdown $Interface
     $CompareScript = Join-Path $PSScriptRoot 'gakumas_compare.py'
@@ -439,6 +496,7 @@ function Prepare-Gakumas([string]$Game) {
 
 function Prepare-DotAbyss {
     $Project = Split-Path -Parent (Install-ArchiveRelease $Releases.dotabyss)
+    Test-UpstreamLayout 'dotabyss' (Join-Path $Project 'run_gui.py')
     $Python = Get-ProjectPython $Project
     Invoke-CheckedNative $Python @(
         '-m', 'pip', 'install', '--disable-pip-version-check',
@@ -505,6 +563,7 @@ try {
             default {
                 $Entry = Install-ArchiveRelease $Releases[$Game]
                 if ($Game -eq 'bhxy2') {
+                    Test-UpstreamLayout $Game $Entry
                     Invoke-CheckedNative $HubPython @((Join-Path $PSScriptRoot 'patch_maabh2.py'), $Entry)
                 }
                 $InstallResults[$Game] = @{ source = (Split-Path -Parent $Entry) }

@@ -13,7 +13,7 @@ git pull --ff-only
 
 ## NIKKE 国际服
 
-NIKKE 国际服使用开源 [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) 的 Windows 完整包。AUTO-MAS 触发一轮运行，NKAS 根据自己的实例配置执行已启用且到期的任务，随后退出，把控制交还队列。已经完成或尚未到运行时间的项目会按 NKAS 的日程跳过。[NKAS v1.2.0 发布包](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.0)
+NIKKE 国际服使用开源 [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) 的 Windows 完整包。AUTO-MAS 触发一轮运行，NKAS 根据自己的实例配置执行已启用且到期的任务，随后退出，把控制交还队列。已经完成或尚未到运行时间的项目会按 NKAS 的日程跳过。[NKAS v1.2.1 发布包](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.1)
 
 1. 在仓库目录运行以下命令。它会安装 NKAS，启动或连接 AUTO-MAS，并自动注册 **NIKKE 国际服（NKAS）** 和默认账号。AUTO-MAS 首次初始化需要等待。NKAS 安装目录须使用 ASCII 字符，必要时用 `-ToolsRoot 'C:\Tools\DailyAutomation'`；如果 AUTO-MAS 使用自定义本机端口，传 `-AutoMasPort`。需要 UU 时，安装命令加 `-WithUu`。[Windows 自带 tar.exe 支持的格式](https://learn.microsoft.com/en-us/windows/tar/)
 
@@ -24,24 +24,24 @@ NIKKE 国际服使用开源 [NIKKEAutoScript（NKAS）](https://github.com/megum
 
 2. 在 **AUTO-MAS → 托管管理 → NIKKE 国际服（NKAS）→ NKAS 本机实例**，点账号页右上角的 **「通用配置」**。它会打开 NKAS 的本机网页。首次创建名为 `nkas` 的实例，选「国际服」并连接客户端。在 NKAS 的「调度设置」逐项启用所需的邮件、前哨收益、派遣和任务领奖等项目，点网页的「保存」，再回 AUTO-MAS 点「保存配置」结束会话。日常由 AUTO-MAS 调度，NKAS 配置页无需手动启动任务。该实例的 NKAS「串行模式」需关闭。[NKAS 配置指南](https://github.com/megumiss/NIKKEAutoScript/wiki/Configuration-Guide)
 
-   - **Windows 客户端**在 NKAS 选「Windows (PC端) → PC 端设置 → 游戏客户端 → 国际」，选择检测到的安装，或填写官方 `Launcher\nikke_launcher.exe` 的完整路径和游戏路径。先手动登录一次，使用简体中文界面，以管理员权限运行 AUTO-MAS。保持 AUTO-MAS 通用托管里的游戏启动开关关闭。NKAS 会在有需要运行的任务时自行打开启动器并点启动，启用 UU 时会先加速。Google 登录失效或出现验证码时，在官方启动器恢复登录后重试。[NKAS Windows 配置](https://github.com/megumiss/NIKKEAutoScript/wiki/Quick-Installation-Guide.zh-CN) · [NKAS 启动实现](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.0/module/device/win/app_control.py#L199-L259)
+   - **Windows 客户端**在 NKAS 选「Windows (PC端) → PC 端设置 → 游戏客户端 → 国际」，选择检测到的安装，或填写官方 `Launcher\nikke_launcher.exe` 的完整路径和游戏路径。先手动登录一次，使用简体中文界面，以管理员权限运行 AUTO-MAS。保持 AUTO-MAS 通用托管里的游戏启动开关关闭。NKAS 会在有需要运行的任务时自行打开启动器并点启动，启用 UU 时会先加速。Google 登录失效或出现验证码时，在官方启动器恢复登录后重试。[NKAS Windows 配置](https://github.com/megumiss/NIKKEAutoScript/wiki/Quick-Installation-Guide.zh-CN) · [NKAS 启动实现](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.1/module/device/win/app_control.py#L199-L259)
    - **安卓模拟器**先启动已登录的模拟器实例，在 NKAS 里填写其实际 ADB 序列号，资源选「国际服」。简体中文覆盖较完整，ADB 英文仅覆盖部分任务。运行前保留模拟器在线。[模拟器配置指南](https://github.com/megumiss/NIKKEAutoScript/wiki/Usage-Guide-Emulator.zh-CN)
 
 3. 在 AUTO-MAS「调度队列 → 添加任务」加入 **NIKKE 国际服（NKAS）**。之后从同一个「通用配置」入口修改 NKAS 的任务开关。单轮结果在 AUTO-MAS 历史记录查看，识别、登录和设备细节在 NKAS 项目的 `log` 目录。若首次安装等待 AUTO-MAS 初始化超时，等应用打开后重跑同一条安装命令。[AUTO-MAS 通用托管](https://doc.auto-mas.top/docs/script-guide/general.html)
 
-**日常成功后关闭游戏**。已安装的用户先 `git pull --ff-only`，再重跑 `& .\scripts\setup-windows.ps1 -Games nikke`。原来使用 UU 时可加 `-WithUu`，自定义安装目录时沿用 `-ToolsRoot`。在 AUTO-MAS 的「NKAS 本机实例 → 通用配置」打开已配置的 `nkas` 实例，选「NKAS设置 → 优化设置 → 当任务队列清空时 → 关闭游戏」。在 NKAS 网页点「保存」，再回 AUTO-MAS 点「保存配置」。本轮有游戏任务且执行成功时，NKAS 会关闭游戏。Windows 下同时关闭 NIKKE 启动器，可以在 AUTO-MAS 日志里找 `Game stop success` 和 `Launcher stop success`。ADB 下模拟器继续运行。[NKAS 优化设置](https://github.com/megumiss/NIKKEAutoScript/wiki/Configuration-Guide.zh-CN#优化设置) · [NKAS 关闭流程](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.0/main.py#L741-L767)
+**日常成功后关闭游戏**。已安装的用户先 `git pull --ff-only`，再重跑 `& .\scripts\setup-windows.ps1 -Games nikke`。原来使用 UU 时可加 `-WithUu`，自定义安装目录时沿用 `-ToolsRoot`。在 AUTO-MAS 的「NKAS 本机实例 → 通用配置」打开已配置的 `nkas` 实例，选「NKAS设置 → 优化设置 → 当任务队列清空时 → 关闭游戏」。在 NKAS 网页点「保存」，再回 AUTO-MAS 点「保存配置」。本轮有游戏任务且执行成功时，NKAS 会关闭游戏。Windows 下同时关闭 NIKKE 启动器，可以在 AUTO-MAS 日志里找 `Game stop success` 和 `Launcher stop success`。ADB 下模拟器继续运行。[NKAS 优化设置](https://github.com/megumiss/NIKKEAutoScript/wiki/Configuration-Guide.zh-CN#优化设置) · [NKAS 关闭流程](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.1/main.py#L741-L767)
 
-「重启设置」是 NKAS 内置的客户端维护任务，默认强制启用。在连续调度中到期会重开客户端，部分异常也会触发它。日志如果只列出 `Restart` 的下次执行时间，表示它仍在计划中。[NKAS 重启设置](https://github.com/megumiss/NIKKEAutoScript/wiki/Configuration-Guide.zh-CN#15-重启设置) · [异常重启流程](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.0/main.py#L173-L186)
+「重启设置」是 NKAS 内置的客户端维护任务，默认强制启用。在连续调度中到期会重开客户端，部分异常也会触发它。日志如果只列出 `Restart` 的下次执行时间，表示它仍在计划中。[NKAS 重启设置](https://github.com/megumiss/NIKKEAutoScript/wiki/Configuration-Guide.zh-CN#15-重启设置) · [异常重启流程](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.1/main.py#L173-L186)
 
 若 UU 已加速但 NKAS 报 `Launcher path must be specified`，进入该账号的「通用配置 → nkas → PC 客户端」，在「启动器路径」选中实际安装的 `nikke_launcher.exe`，然后保存。已选择「国际」时仍需指定启动器路径。AUTO-MAS 的失败摘要会显示启动检查的结果。适配器的 `nikke-automas\logs` 下，`run-*.log` 是运行记录，同一时间的 `child-*.log` 是 NKAS 子进程输出。用 Windows PowerShell 读取日志时带上 `-Encoding UTF8`。[NKAS 路径配置](https://github.com/megumiss/NIKKEAutoScript/wiki/Quick-Installation-Guide.zh-CN#4-选择游戏路径)
 
 运行时，在 AUTO-MAS「调度中心」打开当前运行面板的「日志」，点「保持最新」。这里会同步 NKAS 的任务阶段、识别到的控件点击和报错等 INFO 及以上消息。运行结束后，从「历史记录」打开本次日志。[AUTO-MAS 调度日志面板](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/frontend/src/views/scheduler/index.vue#L111-L123)
 
-如果鼠标移到了按钮但游戏没响应，先核对「鼠标控制方案」。NKAS v1.2.0 将 `pyautogui` 和 `postmessage` 都标为「已被屏蔽」。`PrintWindow` 是截图方式，切换它只影响画面采集。[NKAS v1.2.0 设置说明](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.0/module/config/i18n/zh-CN.json#L568-L579) · [上游点击无响应报告](https://github.com/megumiss/NIKKEAutoScript/issues/295)
+如果鼠标移到了按钮但游戏没响应，先核对「鼠标控制方案」。NKAS v1.2.1 将 `pyautogui` 和 `postmessage` 都标为「已被屏蔽」。`PrintWindow` 是截图方式，切换它只影响画面采集。[NKAS v1.2.1 设置说明](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.1/module/config/i18n/zh-CN.json#L568-L579) · [上游点击无响应报告](https://github.com/megumiss/NIKKEAutoScript/issues/295)
 
 继续使用 PC 客户端时，可以在 NKAS 自带的「常用工具 → 虚拟鼠标驱动」确认驱动已安装。随后退出独立 NKAS，在 AUTO-MAS 的「通用配置 → nkas → PC 客户端 → PC 端设置」选择 **`driver（驱动级前台模式）`** 和 **`cursor（光标直定位）`**，先点网页「保存」，再点 AUTO-MAS「保存配置」。驱动级模式是上游的测试功能。保持游戏窗口在前台，先单独试跑「收获」。也可以使用 NKAS 的安卓模拟器配置。[NKAS 驱动配置](https://github.com/megumiss/NIKKEAutoScript/wiki/Quick-Installation-Guide.zh-CN#2-安装虚拟鼠标驱动) · [模拟器配置](https://github.com/megumiss/NIKKEAutoScript/wiki/Usage-Guide-Emulator.zh-CN)
 
-日志里的 `Click ... @ MAIN_GOTO_REWARD` 表示尝试打开前哨收益，`Click ... @ RECEIVE` 表示尝试点击领取。用后续画面或 `Defence Reward have been received` 核对结果。如果游戏仍无响应，保留最后几行点击日志和当时的画面。[NKAS 收获流程](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.0/module/reward/reward.py#L16-L56)
+日志里的 `Click ... @ MAIN_GOTO_REWARD` 表示尝试打开前哨收益，`Click ... @ RECEIVE` 表示尝试点击领取。用后续画面或 `Defence Reward have been received` 核对结果。如果游戏仍无响应，保留最后几行点击日志和当时的画面。[NKAS 收获流程](https://github.com/megumiss/NIKKEAutoScript/blob/v1.2.1/module/reward/reward.py#L16-L56)
 
 ## 学园偶像大师
 
