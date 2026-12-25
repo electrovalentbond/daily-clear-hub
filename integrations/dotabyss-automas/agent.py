@@ -30,6 +30,7 @@ LOCAL_TASKS = {
     STARTUP_TASK: "清理启动弹窗",
     "claim_idle_reward": "领取挂机奖励",
     "claim_gifts_new": "领取礼物",
+    "character_gifts": "领取角色礼物",
     "daily_pack": "领取每日免费礼包",
     "claim_missions": "领取任务奖励",
     SHUTDOWN_TASK: "关闭游戏",

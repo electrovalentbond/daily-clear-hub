@@ -20,6 +20,7 @@ BATTLE_HANDLERS = {
 }
 TASK_HANDLERS = {
     "claim_gifts_new": ("claims", "claim_gifts"),
+    "character_gifts": ("character_gifts", "run"),
     "claim_missions": ("claims", "claim_missions"),
     "claim_idle_reward": ("idle", "run"),
     "daily_pack": ("free_pack", "run"),

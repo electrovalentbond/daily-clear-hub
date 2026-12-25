@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "description": "自动将绑定的日文 DMM 游戏客户区调整为 1280×720。启动、领奖和战斗均使用本地截图识别。",
     "controller": [
         {
@@ -73,6 +73,13 @@
             "description": "检查礼物箱并一键领取。"
         },
         {
+            "name": "DotAbyssCharacterGifts",
+            "label": "领取角色礼物",
+            "entry": "DotAbyssCharacterGifts",
+            "default_check": true,
+            "description": "拖动主城地图，逐个领取角色头上的黄色礼物。没有礼物时跳过。"
+        },
+        {
             "name": "DotAbyssMissions",
             "label": "领取任务奖励",
             "entry": "DotAbyssMissions",
@@ -137,6 +144,7 @@
             "task": [
                 {"name": "DotAbyssPrepareHome", "enabled": true},
                 {"name": "DotAbyssGifts", "enabled": true},
+                {"name": "DotAbyssCharacterGifts", "enabled": true},
                 {"name": "DotAbyssMissions", "enabled": true}
             ]
         },

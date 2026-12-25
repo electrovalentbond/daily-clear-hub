@@ -13,6 +13,13 @@
             "param": {"custom_action": "DailyClearDotAbyss", "custom_action_param": {"task": "claim_gifts_new"}}
         }
     },
+    "DotAbyssCharacterGifts": {
+        "recognition": "DirectHit",
+        "action": {
+            "type": "Custom",
+            "param": {"custom_action": "DailyClearDotAbyss", "custom_action_param": {"task": "character_gifts"}}
+        }
+    },
     "DotAbyssMissions": {
         "recognition": "DirectHit",
         "action": {

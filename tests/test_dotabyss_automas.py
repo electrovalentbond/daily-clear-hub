@@ -44,13 +44,13 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             self.assertEqual(action["param"]["custom_action"], "DailyClearDotAbyss")
             tasks[row["name"]] = action["param"]["custom_action_param"]["task"]
         self.assertEqual(set(tasks.values()), self.agent.TASKS)
-        self.assertEqual(len(tasks), 11)
+        self.assertEqual(len(tasks), 12)
         self.assertEqual(self.agent.TASKS, {self.agent.STARTUP_TASK, self.agent.SHUTDOWN_TASK, *self.job.TASK_HANDLERS})
         self.assertEqual(interface["task"][0]["name"], "DotAbyssPrepareHome")
         self.assertTrue(interface["task"][0]["default_check"])
         self.assertEqual(
             [tasks[row["name"]] for row in interface["preset"][0]["task"] if row["enabled"]],
-            ["prepare_home", "claim_gifts_new", "claim_missions"],
+            ["prepare_home", "claim_gifts_new", "character_gifts", "claim_missions"],
         )
         self.assertEqual(
             [tasks[row["name"]] for row in interface["preset"][1]["task"] if row["enabled"]],
@@ -62,7 +62,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         interface = json.loads((PROJECT / "interface.json").read_text(encoding="utf-8"))
         pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
         name = "DotAbyssShutdown"
-        self.assertEqual(len(interface["task"]), 11)
+        self.assertEqual(len(interface["task"]), 12)
         shutdown = interface["task"][-1]
         self.assertEqual(shutdown["name"], name)
         self.assertEqual(shutdown["entry"], name)
