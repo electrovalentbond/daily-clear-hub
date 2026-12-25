@@ -62,6 +62,13 @@
             "param": {"custom_action": "DailyClearDotAbyss", "custom_action_param": {"task": "mirror_corridor"}}
         }
     },
+    "DotAbyssMainStory": {
+        "recognition": "DirectHit",
+        "action": {
+            "type": "Custom",
+            "param": {"custom_action": "DailyClearDotAbyss", "custom_action_param": {"task": "main_story"}}
+        }
+    },
     "DotAbyssShutdown": {
         "recognition": "DirectHit",
         "action": {

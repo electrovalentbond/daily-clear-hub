@@ -16,6 +16,7 @@ BATTLE_HANDLERS = {
     "adventure_intercept": ("interception", "run"),
     "expedition": ("exploration", "run"),
     "mirror_corridor": ("event", "run"),
+    "main_story": ("main_story", "run"),
 }
 TASK_HANDLERS = {
     "claim_gifts_new": ("claims", "claim_gifts"),

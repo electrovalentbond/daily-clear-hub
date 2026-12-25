@@ -24,6 +24,7 @@ BATTLE_TASKS = {
     "adventure_intercept": "迎击战",
     "expedition": "探索任务",
     "mirror_corridor": "活动清体力",
+    "main_story": "主线清体力",
 }
 LOCAL_TASKS = {
     STARTUP_TASK: "清理启动弹窗",

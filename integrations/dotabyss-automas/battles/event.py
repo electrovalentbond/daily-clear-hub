@@ -460,9 +460,9 @@ def _yellow_button(ui, name, frame, region):
     return None
 
 
-def _sweep_stage(ui, cost):
+def _sweep_stage(ui, cost, *, balances=_detail_balances, label="活动", extra_result=None):
     def open_skip(frame):
-        if _detail_balances(ui, frame, cost):
+        if balances(ui, frame, cost):
             return ui.find_bright("event_detail_skip", frame, region=DETAIL_BUTTONS)
         return None
 
@@ -476,12 +476,12 @@ def _sweep_stage(ui, cost):
         counts = _skip_counts(ui, frame)
         return counts is not None and counts[0] == counts[1]
 
-    ui.navigate(open_skip, lambda frame: _skip_visible(ui, frame), description="活动体力跳过弹窗",
+    ui.navigate(open_skip, lambda frame: _skip_visible(ui, frame), description=f"{label}体力跳过弹窗",
                 offsets=((0, 0), (-34, 0), (34, 0)))
     ui.navigate(max_button, maximum_selected,
-                description="活动最大跳过次数", offsets=((0, 0), (-8, 0), (8, 0)))
+                description=f"{label}最大跳过次数", offsets=((0, 0), (-8, 0), (8, 0)))
     frame = ui.navigate(lambda _: None, lambda frame: _skip_spend(ui, frame, cost),
-                        description="活动最大跳过次数的体力扣除", timeout=6)
+                        description=f"{label}最大跳过次数的体力扣除", timeout=6)
     selected = _skip_spend(ui, frame, cost)
 
     def confirm(frame):
@@ -493,7 +493,10 @@ def _sweep_stage(ui, cost):
                     or story_skip_confirm(ui, frame, SKIP_CONFIRM))
         return None
 
-    ui.navigate(confirm, lambda frame: _reward_visible(ui, frame), description="活动扫荡结算", timeout=30, submit=True)
+    def settled(frame):
+        return _reward_visible(ui, frame) or (extra_result and extra_result(frame))
+
+    ui.navigate(confirm, settled, description=f"{label}扫荡结算", timeout=30, submit=True)
 
 
 def _run_stage(ui, stage):

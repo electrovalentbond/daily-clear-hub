@@ -2,7 +2,7 @@
     "interface_version": 2,
     "name": "DailyClearDotAbyss",
     "label": "Dot Abyss（像素深渊）",
-    "version": "1.7.21",
+    "version": "1.8.0",
     "description": "自动将绑定的日文 DMM 游戏客户区调整为 1280×720。启动、领奖和战斗均使用本地截图识别。",
     "controller": [
         {
@@ -114,6 +114,13 @@
             "label": "活动清体力",
             "entry": "DotAbyssMirrorCorridor",
             "description": "从任务页选择第一个符合条件的战斗活动，用现有体力刷困难关卡，再领取左侧活动任务奖励。"
+        },
+        {
+            "name": "DotAbyssMainStory",
+            "label": "主线清体力",
+            "entry": "DotAbyssMainStory",
+            "default_check": false,
+            "description": "用现有体力扫荡 Very Hard 第九章第 2 图「記憶の残響」。优先扫荡额外 Boss，结算后继续清体力。需要已解锁扫荡。"
         },
         {
             "name": "DotAbyssShutdown",
