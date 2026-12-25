@@ -177,8 +177,6 @@ function Install-ArchiveRelease([hashtable]$Release) {
 
 $LegacyPcrRevision = 'd1eb2120599a5bc42ce934657f7788e1a8f0bfc3'
 $PcrRevision = '9ed60dd67d8de750e28c31d8ba4255fa45ce2d9a'
-$LegacyDotAbyssRevision = '8ec90d7b900b9feaaac35cd78498e928e2e2a067'
-$DotAbyssRevision = '29bceee620e4c4fd37a7380816724c1d8f6944a5'
 $Releases = @{
     automas = @{
         Folder = 'AUTO-MAS-v5.8.0'
@@ -240,29 +238,17 @@ $Releases = @{
         Url = 'https://github.com/SuperWaterGod/MaaGakumasu/releases/download/v1.5.4/MaaGakumasu-win-x86_64-v1.5.4.zip'
         Sha256 = '0a622954a9bfb6becefa573c794193b03b70368c858ca17582dae3f3d598d29b'
     }
-    dotabyss = @{
-        Folder = if ($DotAbyssRevision -eq $LegacyDotAbyssRevision) { 'MaaDotAbyss-v0.2.0' } else { "MaaDotAbyss-$($DotAbyssRevision.Substring(0, 7))" }
-        Entry = 'run_gui.py'
-        Url = "https://github.com/Azure-Sora/MaaDotAbyss/archive/$DotAbyssRevision.zip"
-        Sha256 = 'd2ebca14eeda8d7ca442bf892e5aa16103311c7ca60a61af78a61003e83f90d6'
-    }
 }
 
 if ($UpstreamVersion) {
     if ($Games.Count -ne 1) { throw 'Select one project for an upstream update.' }
     $Key = $Games[0]
     $Spec = $Releases[$Key]
-    if ($Key -in @('pcr', 'dotabyss')) {
+    if ($Key -eq 'pcr') {
         if ($UpstreamVersion -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid upstream revision.' }
-        if ($Key -eq 'pcr') {
-            $Pinned = $PcrRevision
-            $PcrRevision = $UpstreamVersion
-            $Prefix = 'pcr-script'
-        } else {
-            $Pinned = $DotAbyssRevision
-            $DotAbyssRevision = $UpstreamVersion
-            $Prefix = 'MaaDotAbyss'
-        }
+        $Pinned = $PcrRevision
+        $PcrRevision = $UpstreamVersion
+        $Prefix = 'pcr-script'
         if ($Pinned -ne $UpstreamVersion) {
             $Spec.Folder = "$Prefix-$UpstreamVersion"
             $Spec.GitUrl = ($Spec.Url -split '/archive/')[0] + '.git'
@@ -495,9 +481,9 @@ function Prepare-Gakumas([string]$Game) {
 }
 
 function Prepare-DotAbyss {
-    $Project = Split-Path -Parent (Install-ArchiveRelease $Releases.dotabyss)
-    Test-UpstreamLayout 'dotabyss' (Join-Path $Project 'run_gui.py')
-    $Python = Get-ProjectPython $Project
+    # Keep the runtime outside the sources copied to AUTO-MAS and the UU variant.
+    $Runtime = Join-Path $ToolsRoot 'dotabyss-runtime'
+    $Python = Get-ProjectPython $Runtime
     Invoke-CheckedNative $Python @(
         '-m', 'pip', 'install', '--disable-pip-version-check',
         'maafw==5.16.1', 'numpy==2.4.6', 'opencv-python==4.13.0.92'
@@ -509,12 +495,12 @@ function Prepare-DotAbyss {
     foreach ($Item in @('agent.py', 'job.py', 'requirements.txt', 'interface.json', 'resource', 'battles')) {
         Copy-Item -LiteralPath (Join-Path $AdapterSource $Item) -Destination $Adapter -Recurse -Force
     }
-    $AdapterConfig = @{ hub_root = $HubRoot; dotabyss_root = $Project; dotabyss_revision = $DotAbyssRevision } | ConvertTo-Json
+    $AdapterConfig = @{ hub_root = $HubRoot; runtime_root = $Runtime } | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $Adapter 'local.json'), $AdapterConfig, [Text.UTF8Encoding]::new($false))
     $Interface = Join-Path $Adapter 'interface.json'
     Add-DmmLaunch 'dotabyss' $Interface
 
-    Write-Host "dotabyss project: $Project"
+    Write-Host "dotabyss runtime: $Runtime"
     Write-Host "dotabyss Python: $Python"
     Write-Host "dotabyss AUTO-MAS project: $Adapter"
     $InstallResults.dotabyss = @{ source = $Adapter }

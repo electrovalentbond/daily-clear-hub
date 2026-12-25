@@ -52,7 +52,7 @@
 | 明日方舟：终末地 | [MaaEnd](https://github.com/MaaEnd/MaaEnd) | [`v3.5.0`](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0) |
 | NIKKE 国际服 | [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) | [`v1.2.1`](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.1) |
 | 学园偶像大师 | [MaaGakumasu](https://github.com/SuperWaterGod/MaaGakumasu) | [`v1.6.0`](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.6.0) |
-| Dot Abyss | [MaaDotAbyss](https://github.com/Azure-Sora/MaaDotAbyss) | [`29bceee`](https://github.com/Azure-Sora/MaaDotAbyss/commit/29bceee620e4c4fd37a7380816724c1d8f6944a5) |
+| Dot Abyss | [Hub 自行维护](integrations/dotabyss-automas) | [随 Hub main 更新](docs/new-mfw-games.md#dot-abyss) |
 
 </details>
 
@@ -138,7 +138,8 @@ Git 提交只表示上游源码有变化。日常运行正常时，可以继续�
 
 - **原版 MFW 托管**（例如崩坏 3 的 Maa_bbb、以「MFW 脚本」导入的终末地 MaaEnd）。在托管的「项目更新」选好更新源和通道，将「自动更新」设为「运行前」。执行该托管时，AUTO-MAS 会检查上游发布包并更新自己的副本。也可以在托管空闲时手动检查并更新。终末地若用的是「MaaEnd脚本」专项托管，则在「MaaEnd 程序更新」开启「接管更新」。[MFW 项目更新](https://doc.auto-mas.top/docs/script-guide/maafw.html#项目更新) · [MaaEnd 专项更新设置](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/models/config/script.py#L1278-L1289)
 - **三月七、绝区零一条龙、BetterGI**。三月七和已选用的 SRA 按星铁托管的更新设置在运行前检查。绝区零使用一条龙集成启动器时，由它按「自动更新代码」设置更新。如果新版要求升级启动器或运行环境，按一条龙的发布说明操作。BetterGI 可以在自身界面更新，或在 AUTO-MAS 的「BetterGI 程序更新」开启「接管更新」。[星铁更新逻辑](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/app/task/HSR/manager.py#L375-L429) · [绝区零一条龙启动器](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/v2.6.1/docs/develop/one_dragon/runtime_launcher.md#L118-L143) · [BetterGI 更新设置](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/v5.8.0/frontend/src/views/EditView/Script/components/BetterGIProgramUpdateSettings.vue#L17-L49)
-- **Hub 适配或补丁版**（公主连结、崩坏学园 2、NIKKE、学园偶像大师和 Dot Abyss，含 UU 版）。这些流程使用 Hub 准备的本机文件。上游有新版时，只有需要采用新版本或游戏改版导致流程失效，才需要调整 Hub 的安装版本、校验值或适配代码。等 Hub 发布对应更新后，先停止托管，再拉取并重跑对应游戏的安装命令。已经启用的 `-WithUu` 和自定义 `-ToolsRoot` 沿用原值。
+- **Hub 自行维护**（Dot Abyss，含 UU 版）。在 AUTO-MAS 的「开始更新」中勾选「点渊」，即可同步 Hub 的任务、识别资源和窗口控制模块。
+- **Hub 适配或补丁版**（公主连结、崩坏学园 2、NIKKE 和学园偶像大师，含 UU 版）。这些流程使用 Hub 准备的本机文件。上游有新版时，只有需要采用新版本或游戏改版导致流程失效，才需要调整 Hub 的安装版本、校验值或适配代码。等 Hub 发布对应更新后，先停止托管，再拉取并重跑对应游戏的安装命令。已经启用的 `-WithUu` 和自定义 `-ToolsRoot` 沿用原值。
 
   ```powershell
   git pull --ff-only

@@ -43,13 +43,11 @@ REPOSITORIES = {
     "endfield": "MaaEnd/MaaEnd",
     "nikke": "megumiss/NIKKEAutoScript",
     "gakumas": "SuperWaterGod/MaaGakumasu",
-    "dotabyss": "Azure-Sora/MaaDotAbyss",
     "genshin": "babalae/better-genshin-impact",
     "zzz": "OneDragon-Anything/ZenlessZoneZero-OneDragon",
 }
 LOCAL_PROJECTS = {"pcr", "bhxy2", "nikke", "gakumas", "dotabyss"}
-DOTABYSS_INITIAL_REVISION = "8ec90d7b900b9feaaac35cd78498e928e2e2a067"
-REVISION_PROJECTS = {"pcr", "zzz", "dotabyss"}
+REVISION_PROJECTS = {"pcr", "zzz"}
 _MFW_GITHUB_RATE_LIMIT = re.compile(r"github release.*\bhttp (?:403\b.*\brate limit\b|429\b)", re.IGNORECASE)
 _MIRROR_CHECK_OFFLINE = re.compile(
     r"MirrorChyan update check failed:\s*(?:All connection attempts failed|ConnectTimeout|ConnectError)\b", re.I,
@@ -104,7 +102,8 @@ class Target:
         return self.mode in {"mfw", "maabbb", "hsr", "bettergi", "hub", "compare"}
 
     def view(self) -> dict:
-        return {"id": self.id, "label": self.label, "mode": MODE_TEXT[self.mode], "selectable": self.selectable}
+        mode = "更新 Hub 并同步点渊" if self.game == "dotabyss" and self.mode == "hub" else MODE_TEXT[self.mode]
+        return {"id": self.id, "label": self.label, "mode": mode, "selectable": self.selectable}
 
 
 def comparison_targets() -> list[Target]:
@@ -207,16 +206,14 @@ def mfw_target(port: int, uid: str, profile: dict, label: str, tools_root: Path)
         # Verify the exact archive we import for both installation styles.
         mode = "maabbb"
     current = str(project.get("version") or "")
-    if game in {"pcr", "dotabyss"}:
+    if game == "pcr":
         adapter = read_json(source / "local.json") if source else {}
         backing = absolute_path(adapter.get(f"{game}_root"))
         current = str(adapter.get(f"{game}_revision") or "")
         if backing is not None and (backing / ".git").exists():
             current = git_value(backing, "rev-parse", "HEAD")
-        elif backing is not None and mode == "hub" and not current:
-            legacy_root = "pcr-script" if game == "pcr" else "MaaDotAbyss-v0.2.0"
-            if legacy_root in backing.parts:
-                current = PCR_LEGACY_REVISION if game == "pcr" else DOTABYSS_INITIAL_REVISION
+        elif backing is not None and mode == "hub" and not current and "pcr-script" in backing.parts:
+            current = PCR_LEGACY_REVISION
     update = profile.get("Update") or {}
     channel = str(update.get("Channel") or "stable").strip().casefold()
     update_source = str(update.get("Source") or "GitHub").strip().casefold()
@@ -352,7 +349,10 @@ def install_hub_game(root: Path, tools_root: Path, port: int, game: str, with_uu
             log(f"{game} · 安装上游 {version[:12]} 并应用 Hub 配置")
         else:
             log(f"正在安装 Hub 固定版本（{game}）")
-        process = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
+        # Windows PowerShell must discover its own modules even when the
+        # maintenance process inherited PowerShell 7's module search path.
+        setup_env = {key: value for key, value in env.items() if key.upper() != "PSMODULEPATH"}
+        process = subprocess.run(command, cwd=root, env=setup_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
         if process.returncode:
             if b"SHA-256 mismatch" in process.stderr:
                 raise ValueError("发布包 SHA-256 校验失败，已停止安装")
@@ -365,7 +365,7 @@ def install_hub_game(root: Path, tools_root: Path, port: int, game: str, with_uu
 
 
 def shortcut_root(game: str, source: Path | None) -> Path | None:
-    key = {"nikke": "nkas_root", "dotabyss": "dotabyss_root", "pcr": "pcr_root"}.get(game)
+    key = {"nikke": "nkas_root", "pcr": "pcr_root"}.get(game)
     if key and source:
         return absolute_path(read_json(source / "local.json").get(key))
     return source
@@ -429,7 +429,13 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
             current = target.source
             same = current is not None and current.resolve() == source.resolve()
             sync_source(port, target.script_id, None if same and target.follow else source)
-            if game == "endfield":
+            if game == "dotabyss":
+                expected = hub_source_version(game, root / "integrations" / "dotabyss-automas")
+                project = preview_mfw_project(port, target.script_id) or {}
+                if not expected or installed_version != expected or project.get("version") != expected:
+                    raise ValueError(f"{target.label} · 点渊同步版本与 Hub 不一致，预期 {expected}")
+                log(f"{target.label} · 已同步 Hub 点渊 {expected}")
+            elif game == "endfield":
                 project = preview_mfw_project(port, target.script_id) or {}
                 if (not is_stock_maaend(project)
                         or version_tuple(str(project.get("version") or "")) != candidate):
@@ -695,6 +701,15 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
             return False
         targets = [target for target in targets if target.id in choices]
 
+    @cache
+    def dotabyss_version():
+        source = hub_root / "integrations" / "dotabyss-automas"
+        if not hub_commit or git_value(hub_root, "rev-parse", "HEAD") == hub_commit:
+            return hub_source_version("dotabyss", source)
+        url = f"https://raw.githubusercontent.com/{HUB_REPO}/{hub_commit}/integrations/dotabyss-automas/interface.json"
+        return str(json.loads(curl(url, env)).get("version") or "")
+
+    hub_commit = ""
     failures = 0
     if action == "check" and any(target.mode == "hub" for target in targets):
         try:
@@ -706,6 +721,7 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                     raise
                 log(f"{HUB_REPO} · 改用 Git 查询 main 分支 · {exc}")
                 latest = github_commit(HUB_REPO, "refs/heads/main", env)
+            hub_commit = latest
             log(f"Daily Clear Hub · 本机 {current[:12] or '未知'} → origin/main {latest[:12]} · "
                 f"{version_state(current, latest, revision=True)}")
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
@@ -768,7 +784,7 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                     apply_comparisons(hub_root, tools_root, port, profiles, env, log)
                 else:
                     upstream = None
-                    if target.game in LOCAL_PROJECTS:
+                    if target.game in LOCAL_PROJECTS and target.game in REPOSITORIES:
                         metadata = remote(target.game)
                         if target.game in REVISION_PROJECTS:
                             sha = metadata.get("sha")
@@ -792,6 +808,13 @@ def operate(action: str, port: int, tools_root: Path, hub_root: Path, config: di
                 ensure_profiles_idle(port, {target.script_id})
                 installed = update_bettergi(target.source, remote(target.game), lambda url, path: curl(url, env, destination=path), log)
                 log(f"{target.label} · 当前版本 {installed}")
+            elif target.game == "dotabyss":
+                version = dotabyss_version()
+                if not version:
+                    raise ValueError("找不到 Hub 点渊版本")
+                channel = "Hub main" if hub_commit else "本地 Hub"
+                log(f"{target.label} · 本机 {target.current or '未知'} → {channel} {version} · "
+                    f"{version_state(target.current, version)} · {target.view()['mode']}")
             else:
                 revision = target.game in REVISION_PROJECTS
                 latest = str(remote(target.game).get("sha" if revision else "tag_name") or "")

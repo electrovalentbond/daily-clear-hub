@@ -34,6 +34,20 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             cls.agent = load_adapter_module("agent")
         cls.job = load_adapter_module("job")
 
+    def test_standalone_runtime_needs_only_hub_and_its_own_venv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            python = folder / ".venv" / "Scripts" / "python.exe"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            config = folder / "local.json"
+            config.write_text(json.dumps({"hub_root": str(ROOT), "runtime_root": str(folder)}))
+            with patch.object(self.agent, "INSTALL_CONFIG", config):
+                self.assertEqual(self.agent.installed_paths(), (ROOT, folder))
+                python.unlink()
+                with self.assertRaises(ValueError):
+                    self.agent.installed_paths()
+
     def test_auto_mas_starts_both_presets_with_popup_cleanup(self):
         interface = json.loads((PROJECT / "interface.json").read_text(encoding="utf-8"))
         pipeline = json.loads((PROJECT / "resource/pipeline/daily.json").read_text(encoding="utf-8"))
@@ -254,15 +268,8 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         resize_frames = iter(((720, 1275, 3), (720, 1280, 3)))
 
         class GameDevice:
-            def __init__(self):
-                window = self._find_window("ドットアビスX")
-                if window is None:
-                    raise DeviceError("invalid window")
-                self.hwnd = window.hwnd
-                self.ctrl = SimpleNamespace(set_screenshot_use_raw_size=lambda enabled: enabled)
-
-            def bring_to_front(self):
-                pass
+            def __init__(self, hwnd):
+                self.hwnd = hwnd
 
             def screenshot(self):
                 if self.hwnd == 555:
@@ -295,12 +302,10 @@ class TestDotAbyssAutoMas(unittest.TestCase):
                 ),
             ),
             "battles.win32_window": SimpleNamespace(WindowResizeError=RuntimeError, resize_client_area=resize),
-            "dotabyss_agent.device": SimpleNamespace(
+            "battles.device": SimpleNamespace(
                 GameDevice=GameDevice, DeviceError=DeviceError,
                 Toolkit=SimpleNamespace(find_desktop_windows=lambda: windows),
             ),
-            "dotabyss_agent.brain": None,
-            "dotabyss_agent.runner": None,
             "openai": None,
         }
         handlers = {}

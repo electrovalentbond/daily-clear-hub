@@ -258,7 +258,7 @@ class TestDotAbyssTavernRestart(unittest.TestCase):
             with self.subTest(status=error.status), redirect_stdout(StringIO()) as output:
                 ui = SimpleNamespace(capture=Mock(side_effect=error), home=Mock())
                 size = (1280, 720)
-                with patch.dict(sys.modules, {"dotabyss_agent.device": device_module}), patch.object(
+                with patch.dict(sys.modules, {"battles.device": device_module}), patch.object(
                     sys, "argv", ["job.py", "--tavern"],
                 ), patch.multiple(job, _add_job_paths=Mock(), game_ui=Mock(return_value=(ui, size, size)),
                                   save_failure_frame=Mock()), patch.object(self.restart, "run") as play:

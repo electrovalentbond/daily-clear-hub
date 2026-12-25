@@ -105,26 +105,29 @@ def _capture_after_resize(ui, target):
 
 def _add_job_paths():
     # Isolated Python does not put the adapter's directory on sys.path.
-    sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path.cwd())]
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def game_ui(hwnd, report, *, battle_task=False):
     from battles.common import SCENE_HEIGHT, SCENE_WIDTH, BattleError, BattleUI
     from battles.win32_window import WindowResizeError, resize_client_area
-    from dotabyss_agent.device import GameDevice, Toolkit
+    from battles.device import DeviceError, GameDevice, Toolkit
 
     target_size = SCENE_WIDTH, SCENE_HEIGHT
-    original_size = None
-    bound_title = None
 
-    def bound_window(title):
+    def bound_window():
         return next((item for item in Toolkit.find_desktop_windows()
                      if getattr(item.hwnd, "value", item.hwnd) == hwnd
-                     and item.window_name in {title, "ドットアビス", "ドットアビスX"}
+                     and item.window_name in {"ドットアビス", "ドットアビスX"}
                      and item.class_name == "UnityWndClass"), None)
 
+    window = bound_window()
+    if window is None:
+        raise DeviceError("未找到绑定的游戏窗口")
+    bound_title = window.window_name
+
     def restore_window():
-        window = bound_window(bound_title)
+        window = bound_window()
         if window is None or window.window_name != bound_title:
             raise BattleError("原绑定游戏窗口已关闭或发生变化", status="window")
         try:
@@ -132,31 +135,13 @@ def game_ui(hwnd, report, *, battle_task=False):
         except (WindowResizeError, OSError) as exc:
             raise BattleError(f"无法恢复游戏客户区（{exc}）", status="resolution") from exc
 
-    class BoundGameDevice(GameDevice):
-        @staticmethod
-        def _find_window(title):
-            nonlocal original_size, bound_title
-            window = bound_window(title)
-            if window is not None:
-                bound_title = window.window_name
-                try:
-                    # Size this exact window before GameDevice connects its Win32 capture.
-                    original_size = resize_client_area(hwnd, *target_size)
-                except (WindowResizeError, OSError) as exc:
-                    report(f"未能自动调整游戏窗口（{exc}）")
-            return window
-
-        def park_cursor(self):
-            from battles.win32_cursor import park_cursor
-
-            if self.is_foreground():
-                return park_cursor(self.hwnd)
-            return False
-
-    device = BoundGameDevice()
-    if not device.ctrl.set_screenshot_use_raw_size(True):
-        raise BattleError("无法读取游戏窗口截图", status="window")
-    device.bring_to_front()
+    # Size the selected client before creating its capture session.
+    try:
+        original_size = resize_client_area(hwnd, *target_size)
+    except (WindowResizeError, OSError) as exc:
+        original_size = None
+        report(f"未能自动调整游戏窗口（{exc}）")
+    device = GameDevice(hwnd)
     ui = BattleUI(device, battle_task=battle_task)
     ui.report = report
     ui.restore_window = restore_window
@@ -178,7 +163,7 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
     _add_job_paths()
     try:
         from battles.common import BattleError, SessionExpired
-        from dotabyss_agent.device import DeviceError
+        from battles.device import DeviceError
     except (ImportError, OSError):
         return "setup"
 
@@ -199,7 +184,8 @@ def task_status(task: str, hwnd: int, report=lambda _message: None, *, record_fa
     except BattleError as exc:
         report(str(exc))
         return exc.status
-    except DeviceError:
+    except DeviceError as exc:
+        report(str(exc))
         return "window"
     except ImportError:
         return "setup"
@@ -214,7 +200,7 @@ def tavern_pretask() -> int:
     try:
         from battles.common import BattleError
         from battles.tavern_restart import run_pretask
-        from dotabyss_agent.device import DeviceError, Toolkit
+        from battles.device import DeviceError, Toolkit
     except (ImportError, OSError):
         report("酒馆本机依赖未就绪，请重新安装 Dot Abyss 接入")
         return 1

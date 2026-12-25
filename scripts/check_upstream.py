@@ -25,10 +25,6 @@ def check(game, entry, version):
             raise ValueError("NKAS toolkit or logger missing")
         definitions(root / "module/base/resource.py")["release_resources"]
         definitions(root / "module/config/serial_state.py")["read_serial_config"]
-    elif game == "dotabyss":
-        module = definitions(root / "dotabyss_agent/device.py")
-        if not {"GameDevice", "DeviceError"} <= module.keys():
-            raise ValueError("DotAbyss device API changed")
     elif game == "pcr":
         definitions(entry)["main"]
         if not (root / "requirements.txt").is_file():

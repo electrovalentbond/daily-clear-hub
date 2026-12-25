@@ -411,10 +411,53 @@ class MaintenanceTest(unittest.TestCase):
             call("本轮开始更新结束，1 项无法完成"),
         ])
 
+    def test_dotabyss_checks_only_hub_and_syncs_both_variants_without_upstream(self):
+        hub = Path(__file__).resolve().parents[1]
+        version = maintenance.hub_source_version("dotabyss", hub / "integrations" / "dotabyss-automas")
+        self.assertTrue(version)
+        config = {"proxy": "http://127.0.0.1:7890"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = {"source": root / "dotabyss-automas", "uu": root / "dotabyss-automas-UU"}
+            targets = []
+            for uid, path in sources.items():
+                path.mkdir()
+                (path / "interface.json").write_text(json.dumps({"version": version}))
+                name = "DailyClearHubUuDotAbyss" if uid == "uu" else "DailyClearDotAbyss"
+                with (
+                    patch.object(maintenance, "preview_mfw_project", return_value={"name": name, "version": "1.9.0"}),
+                    patch.object(maintenance, "source_status", return_value={"sourcePath": str(path)}),
+                ):
+                    target = maintenance.mfw_target(36163, uid, {}, "点渊", root)
+                self.assertEqual((target.mode, target.current, target.with_uu), ("hub", "1.9.0", uid == "uu"))
+                targets.append(target)
+            config["selected"] = [t.id for t in targets]
+            with (
+                patch.object(maintenance, "discover", return_value=targets),
+                patch.object(maintenance, "git_value", return_value=HUB_SHA),
+                patch.object(maintenance, "ensure_profiles_idle"),
+                patch.object(maintenance, "pull_hub", return_value=False) as pull,
+                patch.object(maintenance, "curl", return_value=json.dumps({"sha": HUB_SHA}).encode()) as fetch,
+                patch.object(maintenance, "install_hub_game", return_value={k: str(v) for k, v in sources.items()}) as install,
+                patch.object(maintenance, "sync_source") as sync,
+                patch.object(maintenance, "preview_mfw_project", return_value={"version": version}) as preview,
+            ):
+                self.assertTrue(maintenance.operate("check", 36163, root, hub, config, Mock()))
+                self.assertTrue(maintenance.operate("apply", 36163, root, hub, config, Mock()))
+                fetch.assert_called_once()
+                self.assertIn(maintenance.HUB_REPO, fetch.call_args.args[0])
+                pull.assert_called_once()
+                install.assert_called_once()
+                self.assertEqual(install.call_args.args[3:5], ("dotabyss", True))
+                self.assertIsNone(install.call_args.args[-1])
+                self.assertEqual(sync.call_args_list, [call(36163, k, v) for k, v in sources.items()])
+                preview.return_value = {"version": "1.9.0"}
+                self.assertFalse(maintenance.operate("apply", 36163, root, hub, config, Mock()))
+
     def test_hub_summary_falls_back_to_release_pages_and_git_after_rate_limit(self):
         targets = [
             maintenance.Target("bhxy2", "bh2", "崩坏 2", "hub"),
-            maintenance.Target("dotabyss", "dot", "点渊", "hub"),
+            maintenance.Target("pcr", "pcr", "公主连结", "hub"),
         ]
         proxy = "http://127.0.0.1:7890"
         denied = maintenance.UpdateHttpError(
@@ -437,7 +480,7 @@ class MaintenanceTest(unittest.TestCase):
                             {"selected": [target.id for target in targets], "proxy": proxy}, log))
         fetch.assert_called_once()
         page.assert_called_once()
-        self.assertEqual(git.call_args.args[0][-2:], ["https://github.com/Azure-Sora/MaaDotAbyss.git", "HEAD"])
+        self.assertEqual(git.call_args.args[0][-2:], ["https://github.com/Gibberer/pcr-script.git", "HEAD"])
         self.assertEqual(git.call_args.kwargs["env"]["HTTPS_PROXY"], proxy)
         self.assertEqual([item.args[-1] for item in install.call_args_list],
                          [("v0.3.9", "a" * 64), (UPSTREAM_SHA, "")])

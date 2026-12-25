@@ -60,20 +60,20 @@ def installed_paths() -> tuple[Path, Path]:
     try:
         installation = json.loads(INSTALL_CONFIG.read_text(encoding="utf-8-sig"))
         hub = Path(installation["hub_root"])
-        upstream = Path(installation["dotabyss_root"])
+        runtime = Path(installation["runtime_root"])
     except (KeyError, OSError, TypeError, ValueError) as exc:
         raise ValueError("无法读取本机安装路径，请重新安装 Dot Abyss 接入并同步来源") from exc
     if not (
         hub.is_absolute() and (hub / "core" / "scheduler.py").is_file()
-        and upstream.is_absolute() and (upstream / "dotabyss_agent" / "device.py").is_file()
-        and (upstream / ".venv" / "Scripts" / "python.exe").is_file()
+        and runtime.is_absolute() and (JOB.parent / "battles" / "device.py").is_file()
+        and (runtime / ".venv" / "Scripts" / "python.exe").is_file()
     ):
-        raise ValueError("找不到 Hub、MaaDotAbyss 源码或其 Python 环境，请重新安装并同步来源")
-    return hub, upstream
+        raise ValueError("找不到 Hub、Dot Abyss 控制模块或本机运行环境，请重新安装并同步来源")
+    return hub, runtime
 
 
 def execute_task(context, task: str) -> str:
-    hub, upstream = installed_paths()
+    hub, runtime = installed_paths()
     tasker = context.tasker
     info = tasker.controller.info
     hwnd = info.get("hwnd")
@@ -86,7 +86,7 @@ def execute_task(context, task: str) -> str:
     finally:
         sys.path.pop(0)
 
-    python = upstream / ".venv" / "Scripts" / "python.exe"
+    python = runtime / ".venv" / "Scripts" / "python.exe"
     timeout = 1200 if task in BATTLE_TASKS else 720
     if task == STARTUP_TASK:
         timeout = 150
@@ -97,7 +97,7 @@ def execute_task(context, task: str) -> str:
         command = [str(python), "-I", "-B", "-X", "utf8", str(JOB), task, str(hwnd), str(result_path)]
         # Read the local job's structured result instead of its native framework output.
         code = run_command(
-            command, upstream, timeout,
+            command, runtime, timeout,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             cancelled=lambda: tasker.stopping,
         )

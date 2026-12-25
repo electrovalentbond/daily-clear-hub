@@ -132,7 +132,7 @@ try {
 
     if ($Tavern) {
         $Installation = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'local.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-        $Project = [string]$Installation.dotabyss_root
+        $Project = [string]$Installation.runtime_root
         $Python = Join-Path $Project '.venv\Scripts\python.exe'
         if ($Game -ne 'dotabyss' -or -not (Test-Path -LiteralPath $Python -PathType Leaf)) {
             throw '找不到酒馆的 Dot Abyss Python 环境，请重新安装适配器并同步来源。'
