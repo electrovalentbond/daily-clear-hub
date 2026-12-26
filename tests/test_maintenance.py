@@ -632,6 +632,12 @@ class MaintenanceTest(unittest.TestCase):
                 path.mkdir()
             (new / "interface.json").write_text('{"version":"1.5.5"}')
             (same / "interface.json").write_text('{"version":"1.5.5"}')
+            runtime = root / "runtime"
+            runtime.mkdir()
+            win32 = {"class_regex": "UnityWndClass", "window_regex": "gakumas", "mouse": "SendMessageWithCursorPos"}
+            manifest = {"version": "1.5.5", "controller": [{"name": "PC", "type": "Win32", "win32": win32}]}
+            (runtime / "interface.json").write_text(json.dumps(manifest))
+            status = {"copyPath": str(runtime), "copyHealthy": True}
             targets = [
                 maintenance.Target("gakumas", "regular", "普通", "hub", source=current, follow=True),
                 maintenance.Target("gakumas", "variant", "UU", "hub", source=same, follow=True, with_uu=True),
@@ -648,12 +654,23 @@ class MaintenanceTest(unittest.TestCase):
             with (
                 patch.object(maintenance, "ensure_profiles_idle") as idle,
                 patch.object(maintenance.subprocess, "run", side_effect=process),
+                patch.object(maintenance, "source_status", return_value=status),
                 patch.object(maintenance, "sync_source") as sync,
             ):
                 installed = maintenance.apply_hub(HUB, root, 36163, targets, {}, Mock(), ("v1.5.5", "a" * 64))
             self.assertEqual(installed, "1.5.5")
             idle.assert_called_once_with(36163, {"regular", "variant"})
             self.assertEqual(sync.call_args_list, [call(36163, "regular", new), call(36163, "variant", None)])
+            win32["mouse"] = "PostMessageWithCursorPos"
+            (runtime / "interface.json").write_text(json.dumps(manifest))
+            with (
+                patch.object(maintenance, "ensure_profiles_idle"),
+                patch.object(maintenance.subprocess, "run", side_effect=process),
+                patch.object(maintenance, "source_status", return_value=status),
+                patch.object(maintenance, "sync_source"),
+                self.assertRaisesRegex(ValueError, "鼠标补丁"),
+            ):
+                maintenance.apply_hub(HUB, root, 36163, targets, {}, Mock(), ("v1.5.5", "a" * 64))
 
 
 if __name__ == "__main__":

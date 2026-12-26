@@ -51,7 +51,7 @@
 | 崩坏学园 2（可选） | [Honkai2Automation](https://github.com/lolineet/Honkai2Automation) | 按需单独配置 |
 | 明日方舟：终末地 | [MaaEnd](https://github.com/MaaEnd/MaaEnd) | [`v3.5.0`](https://github.com/MaaEnd/MaaEnd/releases/tag/v3.5.0) |
 | NIKKE 国际服 | [NIKKEAutoScript（NKAS）](https://github.com/megumiss/NIKKEAutoScript) | [`v1.2.1`](https://github.com/megumiss/NIKKEAutoScript/releases/tag/v1.2.1) |
-| 学园偶像大师 | [MaaGakumasu](https://github.com/SuperWaterGod/MaaGakumasu) | [`v1.6.0`](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.6.0) |
+| 学园偶像大师 | [MaaGakumasu](https://github.com/SuperWaterGod/MaaGakumasu) | [`v1.7.1`](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.7.1) |
 | Dot Abyss | [Hub 自行维护](integrations/dotabyss-automas) | [随 Hub main 更新](docs/new-mfw-games.md#dot-abyss) |
 
 </details>

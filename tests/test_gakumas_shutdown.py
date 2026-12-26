@@ -19,6 +19,13 @@ class GakumasShutdownTests(unittest.TestCase):
             "name": "MaaGakumasu",
             "version": "v1.5.4",
             "interface_version": 2,
+            "controller": [
+                {"name": "模拟器", "type": "Adb"},
+                {"name": "PC", "type": "Win32", "win32": {
+                    "class_regex": "UnityWndClass", "window_regex": "gakumas",
+                    "mouse": "SendMessageWithCursorPos", "keyboard": "SendMessageWithCursorPos",
+                }},
+            ],
             "resource": [
                 {"name": "官服", "path": ["./resource/base"], "controller": ["模拟器", "PlayCover"]},
                 {"name": "插件版汉化", "path": ["./resource/base", "./resource/zh_CN"],
@@ -58,6 +65,28 @@ class GakumasShutdownTests(unittest.TestCase):
         self.assertEqual(self.dmm.read_bytes(), installed)
         for path, content in unchanged.items():
             self.assertEqual(path.read_bytes(), content)
+
+    def test_repairs_mouse_even_when_shutdown_is_already_patched(self):
+        patch(self.interface)
+        for version, name in (("v1.6.0", "MaaGakumasu"), ("v1.7.1", "DailyClearHubUuGakumas")):
+            with self.subTest(version=version):
+                self.project.update(version=version, name=name)
+                win32 = self.project["controller"][1]["win32"]
+                win32.update(mouse="PostMessageWithCursorPos", keyboard="PostMessageWithCursorPos")
+                self.write_interface()
+                self.assertTrue(patch(self.interface))
+                win32["mouse"] = "SendMessageWithCursorPos"
+                self.assertEqual(json.loads(self.interface.read_text(encoding="utf-8")), self.project)
+                self.assertFalse(patch(self.interface))
+
+    def test_rejects_unknown_input_before_writing_either_patch(self):
+        self.project["controller"][1]["win32"]["mouse"] = "Seize"
+        self.write_interface()
+        before = self.interface.read_bytes()
+        with self.assertRaisesRegex(ValueError, "mouse"):
+            patch(self.interface)
+        self.assertEqual(self.interface.read_bytes(), before)
+        self.assertFalse(self.dmm.exists())
 
     def test_requires_both_pc_resources(self):
         resources = self.project["resource"]

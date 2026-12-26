@@ -45,9 +45,9 @@ NIKKE 国际服使用开源 [NIKKEAutoScript（NKAS）](https://github.com/megum
 
 ## 学园偶像大师
 
-已有托管可在 AUTO-MAS 的「开始更新」里勾选学偶。Hub 会安装 MaaGakumasu `v1.6.0` 并将原托管切到新版目录，沿用现有账号、任务队列和 DMM 或 UU 启动设置。[AUTO-MAS 维护任务](windows.md#在-auto-mas-检查和更新组件)
+在 AUTO-MAS「开始更新 → 本机维护 → 通用配置」勾选原有的「学偶」托管，保存后运行「开始更新」。Hub 会安装上游正式版并沿用原托管的账号、任务队列和 DMM 或 UU 启动设置。普通版和 UU 版都会把 PC 鼠标恢复为 `v1.5.4` 使用的 `SendMessageWithCursorPos`，同步后核对运行副本。若上游改用未知的鼠标方式，安装会在同步前停止。[AUTO-MAS 维护任务](windows.md#在-auto-mas-检查和更新组件)
 
-1. 首次配置时导入 `gakumas:` 后面的 MaaGakumasu 目录。[Windows 发布包](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.6.0)
+1. 首次配置时导入 `gakumas:` 后面的 MaaGakumasu 目录。[Windows 发布包](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.7.1)
 2. **安卓日服**选「模拟器」和「官服」，使用插件汉化时改选「插件版汉化」。绑定已登录的实例，游戏包名填 `com.bandainamcoent.idolmaster_gakuen`。上游主要在 MuMu 12 测试，推荐 `1280×720`、`240 DPI`。将「启动游戏」放在队列前面，处理登录后的弹窗。[适配说明](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.6.0/README.md) · [安卓启动节点](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.6.0/assets/resource/base/pipeline/StartUp.json#L15-L50)
 3. **DMM 日服**选「PC」和「DMM」，以管理员权限打开 AUTO-MAS。「PC 游戏启动方式」选「由脚本自身控制游戏」，新版也可能显示「使用其他方式启停游戏」。配置 DMM 快捷方式或 UU 加速后启动。把 MaaGakumasu 自带的「启动游戏」放在普通任务的第一项，进入主页并处理登录后的弹窗。使用插件汉化时选「DMM插件汉化版」。[快捷方式配置](#从-auto-mas-启动-dmm-游戏) · [UU 启动配置](#学园偶像大师和-dot-abyss) · [进入主页流程](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.6.0/assets/resource/base/pipeline/StartUp.json)
 4. 日常可以先加「收取活动费」「领取奖励」，再按需加「安排工作」「社团活动」「每日挑战」和「每周免费初星包」。使用上游「一键日常」预设时，留意其中的好友扭蛋和金币兑换选项。[一键日常预设](https://github.com/SuperWaterGod/MaaGakumasu/blob/v1.6.0/assets/tasks/preset.json#L1-L76)

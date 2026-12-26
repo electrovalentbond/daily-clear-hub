@@ -32,6 +32,7 @@ from core.maintenance_mfw_archive import official_zip_release
 from core.maintenance_network import UpdateHttpError, curl
 from core.pcr_setup import PCR_LEGACY_REVISION
 from scripts.gakumas_compare import PROJECTS as GAKUMAS_COMPARISONS, VERSION as GAKUMAS_COMPARISON_VERSION
+from scripts.patch_maagakumas import COMPAT_MOUSE, pc_input
 
 
 HUB_REPO = "electrovalentbond/daily-clear-hub"
@@ -429,7 +430,17 @@ def apply_hub(root: Path, tools_root: Path, port: int, targets: list[Target], en
             current = target.source
             same = current is not None and current.resolve() == source.resolve()
             sync_source(port, target.script_id, None if same and target.follow else source)
-            if game == "dotabyss":
+            if game == "gakumas":
+                status = source_status(port, target.script_id)
+                copy = absolute_path(status.get("copyPath"))
+                if copy is None or status.get("copyHealthy") is not True:
+                    raise ValueError(f"{target.label} · 无法核对学偶运行副本")
+                project = read_json(copy / "interface.json")
+                if (not installed_version or project.get("version") != installed_version
+                        or pc_input(project)["mouse"] != COMPAT_MOUSE):
+                    raise ValueError(f"{target.label} · 学偶同步版本或 DMM 鼠标补丁核对失败")
+                log(f"{target.label} · 已核对 {installed_version} DMM 鼠标补丁 {COMPAT_MOUSE}")
+            elif game == "dotabyss":
                 expected = hub_source_version(game, root / "integrations" / "dotabyss-automas")
                 project = preview_mfw_project(port, target.script_id) or {}
                 if not expected or installed_version != expected or project.get("version") != expected:

@@ -227,10 +227,10 @@ $Releases = @{
         Sha256 = '01ea0d4a5bd423be4fc33577915f9c69f0c0c258fc9dffa78acaa0ce59a134bf'
     }
     gakumas = @{
-        Folder = 'MaaGakumasu-v1.6.0'
+        Folder = 'MaaGakumasu-v1.7.1'
         Entry = 'interface.json'
-        Url = 'https://github.com/SuperWaterGod/MaaGakumasu/releases/download/v1.6.0/MaaGakumasu-win-x86_64-v1.6.0.zip'
-        Sha256 = '2cc12bc8392e19326f93d7fb03133ae8bf67f0e3d136ca8e09f43dfd2a2e14c1'
+        Url = 'https://github.com/SuperWaterGod/MaaGakumasu/releases/download/v1.7.1/MaaGakumasu-win-x86_64-v1.7.1.zip'
+        Sha256 = '1ef82be5980c55ec0bf57620d37c3ec2c2c6554ecd5a14934b5b34fb2f609612'
     }
     'gakumas-154' = @{
         Folder = 'MaaGakumasu-compare-v1.5.4'
@@ -441,7 +441,7 @@ function Install-UuProject([string]$Game, [string]$Interface, [string]$Folder, [
         '-X', 'utf8', (Join-Path $PSScriptRoot 'uu_project.py'), 'prepare', $Game, $Interface,
         $TargetInterface, $UuPython, (Join-Path $UuRoot 'uu_project.py')
     )
-    if ($Game -eq 'gakumas') { Add-GakumasShutdown $TargetInterface }
+    if ($Game -eq 'gakumas') { Add-GakumasPatches $TargetInterface }
     [IO.File]::WriteAllText($Marker, $Fingerprint)
     Write-Host ("${ResultGame} UU AUTO-MAS project: " + $Target)
     $InstallResults[$ResultGame]['uu'] = $Target
@@ -454,7 +454,7 @@ function Add-DmmLaunch([string]$Game, [string]$Interface) {
     Invoke-CheckedNative $HubPython @('-X', 'utf8', (Join-Path $PSScriptRoot 'dmm_project.py'), $Game, $Interface)
 }
 
-function Add-GakumasShutdown([string]$Interface) {
+function Add-GakumasPatches([string]$Interface) {
     Invoke-CheckedNative $HubPython @('-X', 'utf8', (Join-Path $PSScriptRoot 'patch_maagakumas.py'), $Interface)
 }
 
@@ -463,7 +463,7 @@ function Prepare-Gakumas([string]$Game) {
     $Interface = Install-ArchiveRelease $Release
     Test-UpstreamLayout $Game $Interface
     Add-DmmLaunch 'gakumas' $Interface
-    Add-GakumasShutdown $Interface
+    Add-GakumasPatches $Interface
     $CompareScript = Join-Path $PSScriptRoot 'gakumas_compare.py'
     if ($Game -eq 'gakumas-154') {
         Invoke-CheckedNative $HubPython @('-X', 'utf8', $CompareScript, $Interface)
