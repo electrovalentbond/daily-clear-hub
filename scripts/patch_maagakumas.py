@@ -1,4 +1,4 @@
-"""Restore reliable DMM mouse input and close the bound game window."""
+"""Apply MaaGakumasu DMM input, shop popup and shutdown fixes."""
 
 from __future__ import annotations
 
@@ -10,6 +10,9 @@ from pathlib import Path, PureWindowsPath
 DMM_RESOURCES = {"DMM", "DMM插件汉化版"}
 DMM_PATH = "resource/DMM"
 COMPAT_MOUSE = "SendMessageWithCursorPos"
+SHOP_OVERLAY = "resource/DMM/pipeline/HubShopPopup.json"
+SHOP_TASKS = ("ShoppingCoinGacha", "ShoppingDailyExchange", "ShoppingPack")
+POPUP = "HubCloseShopPopup"
 ANDROID_ACTION = {"type": "StopApp", "param": {"package": "com.bandainamcoent.idolmaster_gakuen"}}
 DMM_SHUTDOWN = {"Shutdown": {"action": {"type": "StopApp", "param": {"package": ""}}}}
 
@@ -30,6 +33,36 @@ def write_json(path: Path, data: dict) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
+
+
+def shop_overlay(root: Path) -> dict:
+    base = root / "resource/base"
+    if not (base / "image/close_icon.png").is_file():
+        raise ValueError("MaaGakumasu shop close template missing")
+    # The dimmed Home icon still matches behind the paid promotion. Only
+    # consider the bottom-centre X, below the price, before navigation.
+    overlay = {
+        POPUP: {
+            "recognition": {"type": "TemplateMatch", "param": {
+                "template": "close_icon.png", "roi": [300, 1130, 120, 120], "threshold": 0.88,
+            }},
+            "action": {"type": "Click", "param": {}},
+            "post_delay": 600,
+            "max_hit": 3,
+        }
+    }
+    for task in (*SHOP_TASKS, "Award"):
+        nodes = json.loads((base / f"pipeline/{task}.json").read_text(encoding="utf-8-sig"))
+        entry = nodes[task]["next"]
+        if not isinstance(entry, list) or "[JumpBack]CloseRoundButton" not in entry:
+            raise ValueError(f"MaaGakumasu {task} navigation changed")
+        overlay[task] = {"next": [f"[JumpBack]{POPUP}", *entry]}
+        if task in SHOP_TASKS:
+            click = task + "Click"
+            if nodes[click]["next"] != [task + "Start"]:
+                raise ValueError(f"MaaGakumasu {click} navigation changed")
+            overlay[click] = {"next": [f"[JumpBack]{POPUP}", task + "Start"]}
+    return overlay
 
 
 def patch(interface: Path) -> bool:
@@ -55,6 +88,17 @@ def patch(interface: Path) -> bool:
     if not add_shutdown and json.loads(overlay.read_text(encoding="utf-8-sig")) != DMM_SHUTDOWN:
         raise ValueError("MaaGakumasu already has a different DMM Shutdown node")
 
+    shop = interface.parent / SHOP_OVERLAY
+    add_shop = project["version"].lstrip("v") != "1.5.4"
+    if add_shop:
+        content = shop_overlay(interface.parent)
+        if shop.exists():
+            if json.loads(shop.read_text(encoding="utf-8-sig")) != content:
+                raise ValueError("MaaGakumasu shop overlay differs from expected patch")
+            add_shop = False
+        if add_shop:
+            write_json(shop, content)
+
     # An explicit empty package makes Win32 StopApp use the bound HWND's PID.
     # Omitting the field would inherit the Android package from the base resource.
     if add_shutdown:
@@ -65,7 +109,7 @@ def patch(interface: Path) -> bool:
         win32["mouse"] = COMPAT_MOUSE
         write_json(interface, project)
         return True
-    return add_shutdown
+    return add_shutdown or add_shop
 
 
 def main() -> None:

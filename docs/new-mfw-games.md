@@ -54,6 +54,10 @@ NIKKE 国际服使用开源 [NIKKEAutoScript（NKAS）](https://github.com/megum
 
 使用自动培育时，`v1.6.0` 内置初始数据库。想下载卡牌等图标并更新数据库，可在队列里把「更新数据库和素材」放在培育任务前再启用。培育默认使用「精简模式」。需要切换出牌策略或生成回放时，在培育任务的设置中关闭「精简模式」。[上游培育更新](https://github.com/SuperWaterGod/MaaGakumasu/releases/tag/v1.6.0)
 
+### 商店促销弹窗
+
+如果「扭蛋兑换」停在 `ShoppingCoinGachaClick`，后续任务又停在 `ReturnHome`，先查看历史记录中的失败截图。若商店被促销弹窗遮挡，在「开始更新」勾选原有的「学偶」托管并执行一次，即使版本号相同也会安装补丁。DMM 版会优先匹配底部中央的圆形关闭按钮，关闭后继续原任务。若弹窗样式变化导致识别失败，请保留截图以便核对。
+
 ### 用 v1.5.4 对照测试 DMM 点击
 
 1. 在 Windows 的 `daily-clear-hub` 仓库根目录拉取 Hub 的维护脚本。

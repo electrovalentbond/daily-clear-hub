@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.patch_maagakumas import patch
+from scripts.patch_maagakumas import SHOP_OVERLAY, patch
 
 
 class GakumasShutdownTests(unittest.TestCase):
@@ -44,6 +44,15 @@ class GakumasShutdownTests(unittest.TestCase):
         self.write_interface()
         self.write_json(self.android, self.android_pipeline)
         self.write_json(self.dmm_startup, {"StartUpStartGame": {"action": {"type": "DoNothing"}}})
+        self.shop = self.root / SHOP_OVERLAY
+        template = self.root / "resource/base/image/close_icon.png"
+        template.parent.mkdir()
+        template.touch()
+        for name in ("ShoppingCoinGacha", "ShoppingDailyExchange", "ShoppingPack", "Award"):
+            nodes = {name: {"next": ["[JumpBack]BackHome", "[JumpBack]CloseRoundButton"]}}
+            if name != "Award":
+                nodes[name + "Click"] = {"next": [name + "Start"]}
+            self.write_json(self.android.with_name(name + ".json"), nodes)
 
     @staticmethod
     def write_json(path, data, encoding="utf-8"):
@@ -56,6 +65,7 @@ class GakumasShutdownTests(unittest.TestCase):
         unchanged = {path: path.read_bytes() for path in (self.interface, self.android, self.dmm_startup)}
 
         self.assertTrue(patch(self.interface))
+        self.assertFalse(self.shop.exists())
         self.assertEqual(
             json.loads(self.dmm.read_text(encoding="utf-8")),
             {"Shutdown": {"action": {"type": "StopApp", "param": {"package": ""}}}},
@@ -78,6 +88,34 @@ class GakumasShutdownTests(unittest.TestCase):
                 win32["mouse"] = "SendMessageWithCursorPos"
                 self.assertEqual(json.loads(self.interface.read_text(encoding="utf-8")), self.project)
                 self.assertFalse(patch(self.interface))
+
+    def test_shop_overlay_closes_before_home_and_resumes_each_shop(self):
+        self.project["version"] = "v1.7.1"
+        self.write_interface()
+        self.assertTrue(patch(self.interface))
+        overlay = json.loads(self.shop.read_text(encoding="utf-8"))
+        close = overlay["HubCloseShopPopup"]
+        self.assertEqual(close["recognition"]["param"]["roi"], [300, 1130, 120, 120])
+        self.assertEqual(close["recognition"]["param"]["template"], "close_icon.png")
+        self.assertEqual(close["action"], {"type": "Click", "param": {}})
+        jump = "[JumpBack]HubCloseShopPopup"
+        for task in ("ShoppingCoinGacha", "ShoppingDailyExchange", "ShoppingPack", "Award"):
+            self.assertEqual(overlay[task]["next"], [jump, "[JumpBack]BackHome", "[JumpBack]CloseRoundButton"])
+            if task != "Award":
+                self.assertEqual(overlay[task + "Click"]["next"], [jump, task + "Start"])
+        self.assertFalse(patch(self.interface))
+
+    def test_changed_shop_flow_is_not_overwritten(self):
+        self.project["version"] = "v1.7.1"
+        self.write_interface()
+        file = self.android.with_name("ShoppingPack.json")
+        nodes = json.loads(file.read_text(encoding="utf-8"))
+        nodes["ShoppingPackClick"]["next"].append("NewNode")
+        self.write_json(file, nodes)
+        with self.assertRaisesRegex(ValueError, "ShoppingPackClick"):
+            patch(self.interface)
+        self.assertFalse(self.shop.exists())
+        self.assertFalse(self.dmm.exists())
 
     def test_rejects_unknown_input_before_writing_either_patch(self):
         self.project["controller"][1]["win32"]["mouse"] = "Seize"
