@@ -1,9 +1,10 @@
 import json
 import unittest
+from unittest.mock import Mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.patch_maagakumas import SHOP_OVERLAY, patch
+from scripts.patch_maagakumas import COIN_ANCHOR, SHOP_AGENT, SHOP_OVERLAY, patch, shop_overlay
 
 
 class GakumasShutdownTests(unittest.TestCase):
@@ -43,15 +44,33 @@ class GakumasShutdownTests(unittest.TestCase):
         }
         self.write_interface()
         self.write_json(self.android, self.android_pipeline)
+        self.write_json(self.android.with_name("StartUp.json"), {
+            "StartUpTestScreen": {"next": ["StartUpHomeFlag", "[JumpBack]ClickCenter"]}})
         self.write_json(self.dmm_startup, {"StartUpStartGame": {"action": {"type": "DoNothing"}}})
         self.shop = self.root / SHOP_OVERLAY
         template = self.root / "resource/base/image/close_icon.png"
         template.parent.mkdir()
         template.touch()
+        for name in ("cancel.png", "decide.png", "shopping_exchange_runout.png"):
+            template.with_name(name).touch()
+        self.agent = self.root / SHOP_AGENT
+        self.agent.parent.mkdir(parents=True)
+        self.agent.write_text(
+            "class Shop:\n    def run(self, context, image, layout):\n" + COIN_ANCHOR +
+            "\n        for key, (row, col) in layout.items():\n            pass\n        return layout\n"
+        )
         for name in ("ShoppingCoinGacha", "ShoppingDailyExchange", "ShoppingPack", "Award"):
             nodes = {name: {"next": ["[JumpBack]BackHome", "[JumpBack]CloseRoundButton"]}}
             if name != "Award":
                 nodes[name + "Click"] = {"next": [name + "Start"]}
+            if name == "ShoppingCoinGacha":
+                nodes[name + "Decide"] = {"next": [
+                    "ShoppingCoinButton", "[JumpBack]CloseButton", "[JumpBack]ClickCenter"]}
+            if name == "ShoppingDailyExchange":
+                nodes[name + "Buy"] = {"recognition": {"param": {
+                    "template": ["decide.png", "shopping_exchange_runout.png"]}}}
+                nodes[name + "Money"] = {"next": ["ShoppingFreeRefresh", name + "APController"]}
+                nodes[name + "AP"] = {"next": ["BackHome"]}
             self.write_json(self.android.with_name(name + ".json"), nodes)
 
     @staticmethod
@@ -116,6 +135,48 @@ class GakumasShutdownTests(unittest.TestCase):
             patch(self.interface)
         self.assertFalse(self.shop.exists())
         self.assertFalse(self.dmm.exists())
+
+    def test_upgrade_popup_patch_and_bound_gacha_retries(self):
+        self.project["version"] = "v1.7.1"
+        self.write_interface()
+        self.write_json(self.shop, shop_overlay(self.root))
+        self.assertTrue(patch(self.interface))
+        overlay = json.loads(self.shop.read_text(encoding="utf-8"))
+        self.assertEqual(overlay["ShoppingCoinGachaDecide"]["next"], ["HubGachaConfirm", "HubCancelShopDialog"])
+        self.assertEqual(overlay["HubGachaConfirm"]["all_of"][1]["recognition"], "ColorMatch")
+        self.assertEqual(overlay["HubGachaDismiss"]["max_hit"], 3)
+        self.assertEqual(overlay["HubAlreadyExchanged"]["action"], "DoNothing")
+        self.assertEqual(overlay["ShoppingDailyExchangeMoney"]["next"][0], "[JumpBack]HubCancelShopDialog")
+        self.assertFalse(patch(self.interface))
+
+    def test_changed_balance_reader_stops_install(self):
+        self.project["version"] = "v1.7.1"
+        self.write_interface()
+        self.agent.write_text("# changed")
+        with self.assertRaisesRegex(ValueError, "balance reader"):
+            patch(self.interface)
+        self.assertFalse(self.shop.exists())
+
+    def test_green_friend_coin_moves_without_reusing_its_balance(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("requires numpy")
+        self.project["version"] = "v1.7.1"
+        self.write_interface()
+        patch(self.interface)
+        namespace = {"logger": Mock()}
+        exec(self.agent.read_text(encoding="utf-8"), namespace)
+        run = namespace["Shop"]().run
+        layout = {"friend": (0, 0), "anomaly": (1, 1)}
+        image = np.zeros((1280, 720, 3), dtype=np.uint8)
+        image[110:134, 514:538] = (40, 190, 90)
+        context = Mock()
+        self.assertEqual(run(context, image, layout), {"friend": (1, 1)})
+        image[55:75, 320:340] = (40, 190, 90)
+        self.assertNotIn("friend", run(context, image, layout))
+        context.get_node_data.return_value = None
+        self.assertEqual(run(context, image, layout), layout)
 
     def test_rejects_unknown_input_before_writing_either_patch(self):
         self.project["controller"][1]["win32"]["mouse"] = "Seize"

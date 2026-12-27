@@ -638,6 +638,9 @@ class MaintenanceTest(unittest.TestCase):
                 overlay = folder / maintenance.SHOP_OVERLAY
                 overlay.parent.mkdir(parents=True)
                 overlay.write_text('{"HubCloseShopPopup": {}}')
+                agent = folder / maintenance.SHOP_AGENT
+                agent.parent.mkdir(parents=True)
+                agent.write_text("# test")
             win32 = {"class_regex": "UnityWndClass", "window_regex": "gakumas", "mouse": "SendMessageWithCursorPos"}
             manifest = {"version": "1.5.5", "controller": [{"name": "PC", "type": "Win32", "win32": win32}]}
             (runtime / "interface.json").write_text(json.dumps(manifest))
