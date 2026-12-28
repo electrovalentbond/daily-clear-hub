@@ -394,6 +394,29 @@ class TestDotAbyssAutoMas(unittest.TestCase):
         self.assertIs(exc.exception.frame, old_frame)
         ui.capture.assert_called_once_with(raw=True)
 
+    def test_monthly_renewal_requires_both_headers_and_a_bright_close(self):
+        try:
+            import numpy as np
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import common
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        ui = common.BattleUI(Mock())
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        icon = common.template("faction_sweep_close")
+        frame[28:63, 995:1029] = icon
+        self.assertIsNone(ui._overlay_button(frame))
+        frame[28:64, 270:985] = (110, 50, 60)
+        frame[35:53, 484:793:2] = 255
+        self.assertIsNone(ui._overlay_button(frame))
+        frame[252:288, 270:985] = (111, 46, 91)
+        frame[260:277, 528:750:2] = 240
+        self.assertEqual(ui._recovery_button(frame), (995, 28, 34, 35))
+        self.assertEqual(ui._overlay_button(frame), (995, 28, 34, 35))
+        frame[28:63, 995:1029] = icon // 2
+        self.assertIs(ui._overlay_button(frame), common.WAIT_FOR_POPUP)
+
     def test_startup_dismisses_each_login_reward_before_the_calendar_skip(self):
         try:
             import numpy as np

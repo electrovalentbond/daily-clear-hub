@@ -391,6 +391,16 @@ class DesktopClient:
             time.sleep(0.6)
         raise BoostError("等待 UU 加速器窗口超时，请检查本机安装和登录状态")
 
+    def dotabyss_open(self) -> bool:
+        matches = [
+            window for window in self.desktop(backend="win32").windows(visible_only=True)
+            if window.window_text() in {"ドットアビス", "ドットアビスX"}
+            and window.class_name() == "UnityWndClass"
+        ]
+        if len(matches) > 1:
+            raise BoostError("检测到多个像素深渊窗口，请只保留本次使用的游戏窗口")
+        return bool(matches)
+
     def _windows(self):
         matches = []
         for window in self.desktop(backend="win32").windows(visible_only=True):
@@ -519,7 +529,7 @@ class DesktopClient:
 
 def boost(
     client: DesktopClient, game: str, query: str, region: str, timeout: float,
-    *, launch_game: bool = False,
+    *, launch_game: bool = False, reuse_dotabyss: bool = False,
 ) -> None:
     deadline = time.monotonic() + timeout
     client.attach(deadline)
@@ -565,6 +575,9 @@ def boost(
             ready_frames += 1
             if ready_frames >= 2:
                 if not launch_game:
+                    return
+                if reuse_dotabyss and client.dotabyss_open():
+                    print("UU 已确认加速就绪，沿用已打开的像素深渊窗口", flush=True)
                     return
                 if ready_frames == 2:
                     print(f"UU 已确认「{game}」加速就绪，准备启动游戏", flush=True)
@@ -654,6 +667,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exe", type=Path, help="已安装的 uu_launcher.exe 或 uu.exe")
     parser.add_argument("--timeout", type=float, default=90, help="最多等待秒数（默认 90）")
     parser.add_argument("--launch-game", action="store_true", help="加速就绪后点击 UU 的启动游戏")
+    parser.add_argument("--reuse-dotabyss", action="store_true", help="点渊重试时复用已有游戏窗口")
     args = parser.parse_args(argv)
     if os.name != "nt":
         parser.error("UU 桌面控制仅支持 Windows")
@@ -665,7 +679,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         boost(
             DesktopClient(args.exe), args.game, query, args.region.strip(), args.timeout,
-            launch_game=args.launch_game,
+            launch_game=args.launch_game, reuse_dotabyss=args.reuse_dotabyss,
         )
     except (OSError, RuntimeError) as exc:
         failure = "UU 加速或启动失败" if args.launch_game else "UU 加速未就绪"

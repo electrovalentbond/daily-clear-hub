@@ -78,6 +78,16 @@ class UuProjectTest(unittest.TestCase):
             "-File", str(project / "daily-clear-dmm.ps1"), "-Game", "gakumas", "-WaitOnly",
         ], check=False)
 
+    def test_dotabyss_reuse_still_waits_for_the_dmm_window(self):
+        args = ["--game=像素深渊", "--launch-game"]
+        with patch("scripts.uu_project.boost", return_value=0) as boost, patch(
+            "scripts.uu_project.subprocess.run"
+        ) as run:
+            run.return_value.returncode = 0
+            self.assertEqual(run_pretask(args, "dotabyss", Path("project")), 0)
+        boost.assert_called_once_with([*args, "--reuse-dotabyss"])
+        self.assertEqual(run.call_args.args[0][-3:], ["-Game", "dotabyss", "-WaitOnly"])
+
     def test_skips_window_wait_without_launch_or_on_uu_failure(self):
         for opts, code in ((["--game=game"], 0), (["--game=game", "--launch-game"], 1)):
             with self.subTest(opts=opts), patch("scripts.uu_project.boost", return_value=code), patch(

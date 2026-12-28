@@ -103,6 +103,8 @@ def run_pretask(options: list[str], game: str | None, project_dir: Path) -> int:
         raise ValueError("缺少 DMM 游戏启动配置，请重跑带 -WithUu 的安装命令并同步托管")
     mode = "加速后从 UU 启动 DMM 游戏" if launch else "仅加速"
     print(f"UU 本次模式：{mode}", flush=True)
+    if launch and game == "dotabyss":
+        options = [*options, "--reuse-dotabyss"]
     result = boost(options)
     if result or not launch:
         return result

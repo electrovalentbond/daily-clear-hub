@@ -53,6 +53,33 @@ class TestClient:
 
 
 class UuBoostTests(unittest.TestCase):
+    def test_dotabyss_reuses_only_a_unique_visible_game_window(self):
+        def window(name, kind="UnityWndClass"):
+            return SimpleNamespace(window_text=lambda: name, class_name=lambda: kind)
+
+        client = DesktopClient.__new__(DesktopClient)
+        client.desktop = Mock()
+        windows = client.desktop.return_value.windows
+        visible = [window("ドットアビス", "Other"), window("gakumas")]
+        windows.return_value = visible
+        self.assertFalse(client.dotabyss_open())
+        visible.append(window("ドットアビスX"))
+        self.assertTrue(client.dotabyss_open())
+        windows.assert_called_with(visible_only=True)
+        visible.append(window("ドットアビス"))
+        with self.assertRaisesRegex(BoostError, "多个像素深渊"):
+            client.dotabyss_open()
+
+    def test_dotabyss_retry_checks_window_after_confirming_acceleration(self):
+        target = detail("像素深渊", STOP, LAUNCH)
+        for opened in (True, False):
+            client = TestClient(target, target)
+            client.dotabyss_open = Mock(return_value=opened)
+            with patch("scripts.uu_boost.time.sleep"), patch("builtins.print"):
+                boost(client, "像素深渊", "像素深渊", "", 15, launch_game=True, reuse_dotabyss=True)
+            client.dotabyss_open.assert_called_once_with()
+            self.assertEqual(client.actions, [] if opened else [("click", LAUNCH)])
+
     def run_boost(self, client, *, region="", launch_game=False):
         with patch("scripts.uu_boost.time.sleep"), patch(
             "scripts.uu_boost.time.monotonic", side_effect=itertools.count()

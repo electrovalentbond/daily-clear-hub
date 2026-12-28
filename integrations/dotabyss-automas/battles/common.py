@@ -35,6 +35,7 @@ WEB_NOTICE = (325, 285, 630, 90)
 WEB_CLOSE_BUTTON = (400, 420, 270, 115)
 WEB_CLOSE_LABEL = (430, 445, 211, 70)
 WEB_CLOSE_ICON = (888, 187, 64, 56)
+RENEWAL_CLOSE = (978, 10, 70, 65)
 CONFIRM_TITLE = (500, 60, 280, 332)
 CONFIRM_CANCEL = (417, 373, 238, 211)
 QUEST_DETAIL_TITLE = (520, 12, 250, 62)
@@ -329,10 +330,32 @@ class BattleUI:
         self.device.swipe(self._native_x(x1), y1, self._native_x(x2), y2, duration)
         self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
 
+    def _renewal_close(self, frame):
+        # The monthly renewal reminder shares its X with the sweep dialog.
+        # Verify both coloured headings and an undimmed X, never the offers.
+        close = self.find("faction_sweep_close", frame, region=RENEWAL_CLOSE, threshold=.93)
+        if not close:
+            return None
+        x, y, w, h = close
+        dx, dy = x - 995, y - 28
+        for top, colour in ((28, (110, 50, 60)), (252, (111, 46, 91))):
+            band = frame[top + dy:top + dy + 36, 270 + dx:985 + dx]
+            if np.mean(cv2.inRange(band, tuple(c - 15 for c in colour),
+                                   tuple(c + 15 for c in colour)) > 0) < .7:
+                return None
+            if np.mean(band[:, 200:540].min(axis=2) > 185) < .05:
+                return None
+        icon = frame[y:y + h, x:x + w]
+        if np.mean(cv2.inRange(icon, (185, 185, 0), (255, 255, 140)) > 0) >= .20:
+            return close
+        return WAIT_FOR_POPUP
+
     def _overlay_button(self, frame):
         # Task handlers can recognize a modal whose next control is still becoming visible.
         if self.task_popup_button and (target := self.task_popup_button(frame)):
             return target
+        if close := self._renewal_close(frame):
+            return close
         if close := event_detail_close(self, frame):
             return close
         if self.find_bright("common_exit_title", frame, region=(530, 181, 231, 66)):
