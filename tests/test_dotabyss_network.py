@@ -34,6 +34,30 @@ class TestNetworkRetry(unittest.TestCase):
     def advance(self, seconds):
         self.elapsed += seconds
 
+    def test_interception_reconnect_overlays_require_matching_controls(self):
+        ui = self.common.BattleUI(Mock())
+        scene = self.blank.copy()
+
+        def place(name, x, y):
+            asset = self.common.template(name)
+            h, w = asset.shape[:2]
+            scene[y:y+h, x:x+w] = asset
+
+        place("common_error_title", 597, 31)
+        place("common_sound_ok", 547, 626)
+        self.assertIsNone(ui._overlay_button(scene))
+        place("common_error_16", 698, 357)
+        self.assertEqual(ui._overlay_button(scene)[:2], (547, 626))
+        scene[358:383, 720:748] = 0
+        self.assertIsNone(ui._overlay_button(scene))
+        scene.fill(0)
+        place("common_confirm", 608, 201)
+        place("faction_sweep_close", 900, 199)
+        self.assertIsNone(ui._overlay_button(scene))
+        place("interception_title", 108, 21)
+        self.assertEqual(ui._overlay_button(scene)[:2], (900, 199))
+        self.assertIsNone(ui._overlay_button(scene // 3))
+
     def test_native_timeout_resumes_interception_without_reopening_the_map(self):
         scene = self.cv2.imread(str(Path(__file__).with_name("images") / "dotabyss_interception_changed_power.png"))
         for width in (1275, 1280, 1285):

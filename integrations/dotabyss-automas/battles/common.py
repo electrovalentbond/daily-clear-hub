@@ -358,6 +358,17 @@ class BattleUI:
         return WAIT_FOR_POPUP
 
     def _overlay_button(self, frame):
+        # After reconnecting, acknowledge only the centred Error Code: 16.
+        # Leave the interrupted action to verify its own settlement.
+        if (self.find_bright("common_error_title", frame, region=(581, 21, 118, 50))
+                and self.find_bright("common_error_16", frame, region=(695, 350, 56, 43), threshold=.97)):
+            return self.find("common_sound_ok", frame, region=(530, 610, 220, 82))
+        # A special interception victory can leave a narrow level-up notice.
+        if (self.find_bright("common_confirm", frame, region=(593, 194, 94, 47))
+                and self.find("interception_title", frame, region=(100, 13, 149, 44))):
+            close = self.find("faction_sweep_close", frame, region=(890, 190, 55, 54))
+            if close and self._bright_close_icon(frame, close):
+                return close
         # Task handlers can recognize a modal whose next control is still becoming visible.
         if self.task_popup_button and (target := self.task_popup_button(frame)):
             return target
