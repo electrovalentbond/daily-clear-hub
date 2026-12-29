@@ -10,6 +10,20 @@ PREVIEW = Path(__file__).with_name("images") / "dotabyss_tavern_round_two_previe
 
 
 class TestTavernRoundTwo(unittest.TestCase):
+    def test_raised_right_card_tilted_one(self):
+        try:
+            import numpy as np
+            with patch.object(sys, "path", [str(PROJECT), *sys.path]):
+                from battles import tavern_board
+        except ImportError as exc:
+            self.skipTest(f"Dot Abyss screenshot dependencies unavailable: {exc.name}")
+
+        rows = ([".###.....", "#########", "#########", "########.", "..######."]
+                + ["...#####."] * 5 + ["..######."] * 5 + ["..#####.."] * 6)
+        mask = np.array([list(row) for row in rows]) == "#"
+        self.assertLessEqual(tavern_board._glyph_distance(mask, "1"), .25)
+        self.assertGreater(tavern_board._glyph_distance(mask, "8"), .23)
+
     def test_preview_tint_on_empty_buff_slots_does_not_block_next(self):
         try:
             import cv2

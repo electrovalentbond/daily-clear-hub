@@ -164,7 +164,21 @@ def _percent_glyphs():
 
 def _glyph_distance(mask, glyph):
     chip = cv2.resize(mask.astype(np.float32), (12, 16), interpolation=cv2.INTER_AREA)
-    return float(np.abs(chip - _percent_glyphs()[glyph]).mean())
+    reference = _percent_glyphs()[glyph]
+    distance = float(np.abs(chip - reference).mean())
+    # A raised outer card tilts the narrow stem of 1 by about two pixels.
+    # Compare both inclinations without relaxing the threshold for 8 or 0.
+    height, width = mask.shape
+    if glyph == "1" and distance > .25 and width <= .60 * height:
+        rows = np.arange(height)[:, None]
+        shift = np.rint(np.linspace(-1, 1, height)).astype(int)[:, None]
+        for direction in (-1, 1):
+            upright = np.zeros((height, width + 2), dtype=np.uint8)
+            upright[rows, np.arange(width) + 1 + direction * shift] = mask
+            cropped = upright[:, upright.any(axis=0)]
+            chip = cv2.resize(cropped.astype(np.float32), (12, 16), interpolation=cv2.INTER_AREA)
+            distance = min(distance, float(np.abs(chip - reference).mean()))
+    return distance
 
 
 def _card_category(frame, x, y):
