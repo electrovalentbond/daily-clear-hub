@@ -332,13 +332,19 @@ class BattleUI:
         self.device.swipe(self._native_x(x1), y1, self._native_x(x2), y2, duration)
         self._next_input_at = monotonic() + CLICK_INTERVAL_SECONDS
 
+    @staticmethod
+    def _bright_close_icon(frame, close):
+        x, y, w, h = close
+        icon = frame[y:y + h, x:x + w]
+        return np.mean(cv2.inRange(icon, (185, 185, 0), (255, 255, 140)) > 0) >= .20
+
     def _renewal_close(self, frame):
         # The monthly renewal reminder shares its X with the sweep dialog.
         # Verify both coloured headings and an undimmed X, never the offers.
         close = self.find("faction_sweep_close", frame, region=RENEWAL_CLOSE, threshold=.93)
         if not close:
             return None
-        x, y, w, h = close
+        x, y, _, _ = close
         dx, dy = x - 995, y - 28
         for top, colour in ((28, (110, 50, 60)), (252, (111, 46, 91))):
             band = frame[top + dy:top + dy + 36, 270 + dx:985 + dx]
@@ -347,8 +353,7 @@ class BattleUI:
                 return None
             if np.mean(band[:, 200:540].min(axis=2) > 185) < .05:
                 return None
-        icon = frame[y:y + h, x:x + w]
-        if np.mean(cv2.inRange(icon, (185, 185, 0), (255, 255, 140)) > 0) >= .20:
+        if self._bright_close_icon(frame, close):
             return close
         return WAIT_FOR_POPUP
 
@@ -525,8 +530,13 @@ class BattleUI:
                     return ok
         if self.find_bright("interception_skip_message", frame, region=(493, 245, 297, 53)):
             return self.find_bright("interception_skip_cancel", frame, region=(429, 450, 200, 85))
-        if self.find_bright("common_confirm", frame, region=CONFIRM_TITLE, threshold=.87):
-            return self.find_bright("common_exit_cancel", frame, region=CONFIRM_CANCEL, threshold=.87)
+        if title := self.find_bright("common_confirm", frame, region=CONFIRM_TITLE, threshold=.87):
+            if cancel := self.find_bright("common_exit_cancel", frame, region=CONFIRM_CANCEL, threshold=.87):
+                return cancel
+            # Once tickets expire the conversion receipt has only an X on
+            # the same title bar. Ignore dimmed controls behind another modal.
+            close = self.find("faction_sweep_close", frame, region=(980, title[1] - 10, 70, 52), threshold=.93)
+            return close if close and self._bright_close_icon(frame, close) else None
         if self.find_bright("free_pack_dialog_title", frame, region=(530, 21, 220, 52)):
             return self.find_bright("free_pack_dialog_cancel", frame, region=(425, 610, 225, 68), threshold=.87)
         if (self.find_bright("faction_sweep_popup", frame, region=(315, 99, 660, 50))

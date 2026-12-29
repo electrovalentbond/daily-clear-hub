@@ -443,7 +443,9 @@ class TestDotAbyssAutoMas(unittest.TestCase):
             receipt,
             receipt,
             frame(skip),
-            frame(("common_confirm", 608, 94), ("common_exit_cancel", 443, 562)),
+            frame(("common_confirm", 608, 94), ("common_exit_cancel", 443, 562),
+                  ("faction_sweep_close", 998, 92)),
+            frame(("common_confirm", 608, 161), ("faction_sweep_close", 995, 159)),
             frame(home, ("common_exit_title", 562, 198), ("common_exit_cancel", 443, 455)),
             frame(home, ("common_back", 14, 12)),
             frame(home),
@@ -462,7 +464,7 @@ class TestDotAbyssAutoMas(unittest.TestCase):
 
         self.assertEqual(device.click.call_args_list, [
             call(744, 480), call(642, 520), call(642, 520), call(1215, 31),
-            call(537, 588), call(537, 481), call(48, 36),
+            call(537, 588), call(1012, 176), call(537, 481), call(48, 36),
         ])
 
     def test_startup_clears_the_native_1275_pixel_sound_prompt(self):
