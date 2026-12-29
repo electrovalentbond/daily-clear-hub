@@ -544,6 +544,8 @@ class BattleUI:
             return self.find("faction_sweep_close", frame, region=(978, 10, 60, 60))
         if self.find_bright("exploration_detail", frame, region=QUEST_DETAIL_TITLE, threshold=.87):
             return self.find("exploration_detail_close", frame, region=QUEST_DETAIL_CLOSE)
+        if self.find_bright("main_map", frame, region=(58, 40, 300, 72)):
+            return self.find_bright("main_close", frame, region=(1170, 40, 95, 86))
         if self.find_bright("claims_gift_title", frame, region=(484, 12, 310, 65)):
             return self.find_bright("claims_close", frame, region=(438, 594, 193, 107), threshold=.87)
         if self.find_bright("event_mission_title", frame, region=(507, 23, 266, 44)):

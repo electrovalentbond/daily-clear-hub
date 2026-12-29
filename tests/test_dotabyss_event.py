@@ -393,6 +393,20 @@ class TestDotAbyssEvent(unittest.TestCase):
         self.assertEqual(len(clicks), 1)
         sweep.assert_called_once_with(ui, 40)
 
+    def test_short_sweep_dialog_moves_controls_in_opposite_directions(self):
+        original = self.cv2.imread(str(IMAGES / "dotabyss_story_event_sweep.png"))
+        ui = self.common.BattleUI(None)
+        frame = original.copy()
+        frame[:] = 0
+        frame[73:473] = original[:400]
+        frame[551:617] = original[624:690]
+        event = self.event
+        self.assertEqual(event._skip_spend(ui, frame, 40), ((14, 14), (585, 25)))
+        self.assertIsNone(event._skip_spend(ui, frame, 41))
+        region = event._shift_y(event.SKIP_CONFIRM, -event._skip_offset(ui, frame))
+        self.assertIsNotNone(event.story_skip_confirm(ui, frame, region))
+        self.assertIsNone(event.story_skip_confirm(ui, frame, event.SKIP_CONFIRM))
+
     def test_story_sweep_checks_exact_maximum_and_spend_after_window_normalization(self):
         frame = self.cv2.imread(str(IMAGES / "dotabyss_story_event_sweep.png"))
         self.assertIsNotNone(frame)

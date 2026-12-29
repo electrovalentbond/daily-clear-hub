@@ -28,7 +28,7 @@ DETAIL_COST = (822, 559, 65, 50)
 DETAIL_BUTTONS = (535, 615, 425, 66)
 DETAIL_CLOSE = (1185, 17, 49, 61)
 DETAIL_BALANCES = ((959, 565, 75, 38), (1146, 567, 67, 33))
-SKIP_PROMPT = (370, 73, 540, 56)
+SKIP_PROMPT = (370, 73, 540, 122)
 SKIP_BALANCES = ((595, 342, 79, 34), (763, 342, 81, 34))
 SKIP_UNIT_PRICE = (728, 189, 41, 24)
 SKIP_COUNT_LINE = (522, 234, 165, 37)
@@ -409,9 +409,28 @@ def _skip_visible(ui, frame):
     return ui.find_bright("event_skip_stamina", frame, region=SKIP_PROMPT)
 
 
-def _skip_counts(ui, frame):
-    if not _skip_visible(ui, frame):
+def _skip_offset(ui, frame):
+    # With fewer drop bonuses the centred dialog shrinks from both ends.
+    # Counts, MAX and balances follow the header; Skip follows the bottom.
+    title = _skip_visible(ui, frame)
+    if not title:
         return None
+    return max(0, title[1] - 84)
+
+
+def _shift_y(region, offset):
+    x, y, w, h = region
+    return x, y + offset, w, h
+
+
+def _skip_counts(ui, frame):
+    offset = _skip_offset(ui, frame)
+    if offset is None:
+        return None
+    return _read_skip_counts(ui, frame[offset:])
+
+
+def _read_skip_counts(ui, frame):
     label = ui.find("event_skip_count_label", frame, region=SKIP_COUNT_LINE)
     if not label:
         return None
@@ -432,7 +451,11 @@ def _skip_counts(ui, frame):
 
 
 def _skip_spend(ui, frame, cost):
-    counts = _skip_counts(ui, frame)
+    offset = _skip_offset(ui, frame)
+    if offset is None:
+        return None
+    frame = frame[offset:]
+    counts = _read_skip_counts(ui, frame)
     if not counts or counts[0] != counts[1]:
         return None
     x, y, width, height = SKIP_UNIT_PRICE
@@ -467,9 +490,12 @@ def _sweep_stage(ui, cost, *, balances=_detail_balances, label="活动", extra_r
         return None
 
     def max_button(frame):
-        counts = _skip_counts(ui, frame)
+        offset = _skip_offset(ui, frame)
+        if offset is None:
+            return None
+        counts = _read_skip_counts(ui, frame[offset:])
         if counts and counts[0] < counts[1]:
-            return ui.find_bright("event_skip_max", frame, region=SKIP_MAX)
+            return ui.find_bright("event_skip_max", frame, region=_shift_y(SKIP_MAX, offset))
         return None
 
     def maximum_selected(frame):
@@ -489,8 +515,9 @@ def _sweep_stage(ui, cost, *, balances=_detail_balances, label="活动", extra_r
         # 等待期间自然回复 1 点仍是同一笔扣除，余额下降则不重试提交。
         if (selected and current and current[0] == selected[0]
                 and 0 <= current[1][0] - selected[1][0] <= 1):
-            return (_yellow_button(ui, "event_skip_confirm", frame, SKIP_CONFIRM)
-                    or story_skip_confirm(ui, frame, SKIP_CONFIRM))
+            region = _shift_y(SKIP_CONFIRM, -_skip_offset(ui, frame))
+            return (_yellow_button(ui, "event_skip_confirm", frame, region)
+                    or story_skip_confirm(ui, frame, region))
         return None
 
     def settled(frame):

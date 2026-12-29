@@ -55,6 +55,7 @@ class TestMainStory(unittest.TestCase):
                              ("main_nine", 263, 345), ("main_challenge", 1101, 340))
         marks = (("main_map", 75, 48), ("main_second", 356, 177), ("main_close", 1191, 65))
         pending = self.scene("map", *marks, ("main_bonus_active", 26, 588))
+        self.assertEqual(self.ui._recovery_button(pending), (1191, 65, 47, 37))
         boss = self.scene("", ("main_bonus_title", 510, 31), ("event_detail_skip", 549, 628))
         free = self.scene("", ("main_bonus_confirm", 491, 199), ("event_skip_confirm", 654, 522))
         reward = self.scene("", ("common_claim_next", 565, 659))
