@@ -58,6 +58,24 @@ class TestNetworkRetry(unittest.TestCase):
         self.assertEqual(ui._overlay_button(scene)[:2], (900, 199))
         self.assertIsNone(ui._overlay_button(scene // 3))
 
+    def test_connection_200_acknowledged_without_submitting(self):
+        device = Mock()
+        ui = self.common.BattleUI(device)
+        scene = self.blank.copy()
+        for name, x, y in (("common_session_title", 521, 31),
+                           ("common_session_body", 436, 336),
+                           ("common_sound_ok", 547, 626),
+                           ("common_connection_200", 831, 336)):
+            asset = self.common.template(name)
+            h, w = asset.shape[:2]
+            scene[y:y+h, x:x+w] = asset
+        device.screenshot.side_effect = [scene, self.blank]
+        self.assertIs(ui.capture(), self.blank)
+        device.click.assert_called_once_with(641, 651)
+        self.assertFalse(ui.submitted)
+        scene[336:364, 867:890] = 0
+        self.assertIsNone(ui._network_button(scene))
+
     def test_native_timeout_resumes_interception_without_reopening_the_map(self):
         scene = self.cv2.imread(str(Path(__file__).with_name("images") / "dotabyss_interception_changed_power.png"))
         for width in (1275, 1280, 1285):

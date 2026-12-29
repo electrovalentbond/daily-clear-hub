@@ -187,9 +187,14 @@ class BattleUI:
 
     def _network_button(self, scene):
         # 通信 is shared by the timeout and connection-error messages.
-        if not self.find_bright("common_network_communication", scene, region=(320, 260, 580, 160)):
+        if self.find_bright("common_network_communication", scene, region=(320, 260, 580, 160)):
+            button = self.find("common_network_retry", scene, region=(500, 590, 280, 100))
+        elif (self.find_bright("common_session_body", scene, region=SESSION_BODY)
+              and self.find_bright("common_connection_200", scene, region=(828, 330, 65, 40), threshold=.97)):
+            # Reconnecting at the title screen shows OK instead of Retry.
+            button = self.find("common_sound_ok", scene, region=(530, 610, 220, 82))
+        else:
             return None
-        button = self.find("common_network_retry", scene, region=(500, 590, 280, 100))
         if button:
             x, y, w, h = button
             blue, green, red = cv2.split(scene[y:y + h, x:x + w])
