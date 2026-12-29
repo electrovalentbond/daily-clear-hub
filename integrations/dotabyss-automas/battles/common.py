@@ -37,7 +37,9 @@ WEB_CLOSE_LABEL = (430, 445, 211, 70)
 WEB_CLOSE_ICON = (888, 187, 64, 56)
 RENEWAL_CLOSE = (978, 10, 70, 65)
 CONFIRM_TITLE = (500, 60, 280, 332)
-CONFIRM_CANCEL = (417, 373, 238, 211)
+# Ticket expiry notices place Cancel below the item details (y=562..614).
+# Search the full left button column, excluding the adjacent Use button.
+CONFIRM_CANCEL = (417, 373, 228, 315)
 QUEST_DETAIL_TITLE = (520, 12, 250, 62)
 QUEST_DETAIL_CLOSE = (1176, 13, 75, 65)
 SESSION_TITLE = (489, 14, 302, 66)
