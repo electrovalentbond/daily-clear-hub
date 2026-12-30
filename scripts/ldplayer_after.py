@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import logging
 import os
 import subprocess
@@ -13,7 +14,7 @@ from pathlib import Path
 
 SERVICE = "ld9boxsvc.exe"
 VM = "ld9boxheadless.exe"
-CLIENTS = {VM, "dnplayer.exe", "ldplayer.exe", "ldconsole.exe", "dnconsole.exe"}
+CLIENTS = {VM, "dnplayer.exe", "ldplayer.exe", "ldconsole.exe", "dnconsole.exe", "vboxmanage.exe"}
 CLSID = r"CLSID\{20191216-47b9-4a1e-82b2-07ccd5323c3f}\LocalServer32"
 
 
@@ -30,15 +31,33 @@ def registered_server():
     return Path(command)
 
 
+def windows_names():
+    # psutil can return an empty image name for Windows Secure System.
+    # tasklist uses a separate system inventory; never assume a blank is safe.
+    output = subprocess.check_output(
+        [str(Path(os.environ["SystemRoot"]) / "System32" / "tasklist.exe"), "/FO", "CSV", "/NH"],
+        stdin=subprocess.DEVNULL, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    return {int(row[1]): row[0] for row in csv.reader(output.decode("oem", errors="replace").splitlines())
+            if len(row) >= 2 and row[1].isdecimal()}
+
+
 def snapshot(ps):
     # Check all sessions and installations, including instances outside AUTO-MAS.
     clients = set()
     servers = []
+    names = None
     ps.process_iter.cache_clear()
     for proc in ps.process_iter(["name"]):
         name = proc.info["name"]
         if not name:
-            raise RuntimeError("无法核实系统进程列表")
+            if names is None:
+                names = windows_names()
+            name = names.get(proc.pid)
+            if not name:
+                if not proc.is_running():
+                    continue
+                raise RuntimeError(f"无法核实系统进程 PID {proc.pid}")
         if name.casefold() in CLIENTS:
             clients.add((proc.pid, name.casefold()))
         elif name.casefold() == SERVICE:
@@ -101,12 +120,12 @@ def main():
                             encoding="utf-8", level=logging.INFO, format="%(asctime)s %(message)s")
         try:
             logging.info(release_when_idle(psutil, (int(args.watch[0]), float(args.watch[1]))))
-        except (OSError, RuntimeError, psutil.Error):
+        except (OSError, RuntimeError, subprocess.SubprocessError, psutil.Error):
             logging.exception("雷电退出检查失败")
         return
     clients, servers = snapshot(psutil)
     if args.recover and clients:
-        print("雷电仍在运行，跳过首次清理")
+        print("雷电仍在运行，跳过空闲服务清理")
         return
     server = eligible(psutil, servers)
     if server is None:
@@ -116,8 +135,7 @@ def main():
     if args.recover:
         print(release_when_idle(psutil, identity))
         return
-    if not any(name == VM for _, name in clients):
-        return
+    # The emulator may already have exited by the time the account hook starts.
     subprocess.Popen(
         [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "--watch", *map(str, identity)],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

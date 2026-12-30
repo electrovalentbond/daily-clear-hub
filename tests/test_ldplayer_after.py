@@ -30,6 +30,27 @@ class IdleServerTests(unittest.TestCase):
     def check(self):
         return guard.release_when_idle(self.ps, (11, 12.5), sleep=self.sleep)
 
+    def test_secure_system_blank_name_does_not_block_idle_release(self):
+        system = Mock(pid=236, info={"name": ""})
+        self.ps.process_iter.return_value = [system, self.server]
+        with patch.object(guard, "windows_names", return_value={236: "Secure System"}):
+            self.assertIn("已释放", self.check())
+        self.server.terminate.assert_called_once()
+
+    def test_blank_names_are_resolved_before_deciding_idle(self):
+        self.vm.info["name"] = None
+        self.server.info["name"] = ""
+        self.ps.process_iter.return_value = [self.server, self.vm]
+        with patch.object(guard, "windows_names", return_value={11: guard.SERVICE, 22: guard.VM}) as names:
+            self.assertEqual(guard.snapshot(self.ps), ({(22, guard.VM)}, [self.server]))
+            names.assert_called_once()
+        with patch.object(guard, "windows_names", return_value={11: guard.SERVICE}):
+            with self.assertRaisesRegex(RuntimeError, "PID 22"):
+                self.check()
+            self.vm.is_running.return_value = False
+            self.assertEqual(guard.snapshot(self.ps), (set(), [self.server]))
+        self.server.terminate.assert_not_called()
+
     def test_waits_for_last_vm_and_grace_period(self):
         self.ps.process_iter.side_effect = [[self.server, self.vm]] * 3 + [[self.server]] * 8
         self.assertIn("已释放", self.check())
@@ -39,7 +60,7 @@ class IdleServerTests(unittest.TestCase):
         self.vm.terminate.assert_not_called()
 
     def test_never_terminates_service_with_any_instance_or_launch_in_progress(self):
-        for name in ("Ld9BoxHeadless.exe", "dnplayer.exe", "ldconsole.exe", "dnconsole.exe"):
+        for name in ("Ld9BoxHeadless.exe", "dnplayer.exe", "ldconsole.exe", "dnconsole.exe", "VBoxManage.exe"):
             with self.subTest(name=name):
                 self.vm.info["name"] = name
                 self.ps.process_iter.return_value = [self.server, self.vm]
@@ -119,5 +140,5 @@ class RegistrationTests(unittest.TestCase):
                     maintenance.apply_hub(ROOT, Path(tmp), 36163, [target], {}, Mock())
             self.assertEqual(updates, [{"scriptId": script, "userId": user, "data": {"Info": {
                 "ScriptAfterTask": str(hook), "IfScriptAfterTask": True}}}])
-            recover.assert_called_once()
+            self.assertEqual(recover.call_count, 2)
             self.assertEqual(recover.call_args.args[0][-1], "--recover")

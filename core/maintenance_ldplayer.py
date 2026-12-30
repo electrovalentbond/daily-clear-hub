@@ -56,7 +56,7 @@ def bind_shutdown_check(port: int, root: Path, script_id: str, log):
     if not hook.is_file() or not hook.with_name("ldplayer_after.py").is_file():
         raise ValueError("缺少雷电退出检查脚本")
     users = _configs(port, "/api/scripts/user/get", {"scriptId": script_id})
-    added = False
+    enabled = False
     for uid, user in users.items():
         info = user.get("Info") if isinstance(user, dict) else None
         if not isinstance(info, dict):
@@ -68,6 +68,7 @@ def bind_shutdown_check(port: int, root: Path, script_id: str, log):
                 log(f"{label} · 已有其他任务后脚本，保留原设置，未绑定雷电退出检查")
                 continue
             state = "已启用" if info.get("IfScriptAfterTask") else "已手动停用"
+            enabled |= bool(info.get("IfScriptAfterTask"))
             log(f"{label} · 雷电退出检查{state}")
             continue
         reply = _request(port, "/api/scripts/user/update", {
@@ -75,14 +76,14 @@ def bind_shutdown_check(port: int, root: Path, script_id: str, log):
             "data": {"Info": {"ScriptAfterTask": str(hook), "IfScriptAfterTask": True}},
         })
         _check_success(reply, "绑定雷电退出检查")
-        added = True
+        enabled = True
         log(f"{label} · 已绑定雷电退出检查")
-    if added:
-        # An earlier run may already have left the idle server behind.
+    if enabled:
+        # Re-running maintenance should also repair a previously failed hook.
         result = subprocess.run(
             [sys.executable, "-X", "utf8", str(hook.with_name("ldplayer_after.py")), "--recover"],
             stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=30,
         )
         if result.returncode:
-            raise ValueError(f"首次雷电退出检查失败 · {result.stderr.strip()}")
+            raise ValueError(f"雷电退出检查失败 · {result.stderr.strip()}")
         log(result.stdout.strip())
