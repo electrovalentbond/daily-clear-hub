@@ -2,6 +2,8 @@
 
 Daily Clear Hub 可以直接运行 [pcr-script](https://github.com/Gibberer/pcr-script/tree/9ed60dd67d8de750e28c31d8ba4255fa45ce2d9a)。上游已有识别素材，使用 Windows x64 和 Python 3.12。以下步骤使用雷电模拟器中已经登录的哔哩哔哩国服客户端（包名 `com.bilibili.priconne`）。把上游脚本与 Hub 装在各自的虚拟环境中。首次运行需联网下载国服静态游戏数据。[上游数据加载实现](https://github.com/Gibberer/pcr-script/blob/9ed60dd67d8de750e28c31d8ba4255fa45ce2d9a/pcrscript/masterdata.py#L184)
 
+国服资源版本 `202612311512` 更换了静态库的表和列标识。Hub 1.4.15 的公主连结适配器在检测到旧版 `abyss_schedule` 标识时使用[本地映射](../core/pcr_masterdata_schema.json)。映射沿用 pcr-script 的 24 张表及字段类型，按 [autopcr 公开字段对照](https://github.com/cc004/autopcr/blob/main/data/rainbow.json) 更新标识。运行时仍由上游校验数据库、字段和缓存指纹。
+
 ## 加入 AUTO-MAS 队列
 
 在 Hub 仓库根目录运行以下命令。安装脚本下载指定提交的源码 ZIP 并核对 SHA-256，解压到 `%USERPROFILE%\Games\DailyAutomation\pcr-script-9ed60dd` 下。已安装的相同提交 Git 工作区也可复用。[GitHub 源码 ZIP 说明](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives)

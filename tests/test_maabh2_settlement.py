@@ -8,6 +8,16 @@ from scripts.maabh2_settlement import (
 
 
 class MaaBh2SettlementTests(unittest.TestCase):
+    def test_gift_event_back_targets_arrow_and_preserves_card_order(self):
+        nodes = SETTLEMENT_OVERRIDES[DAILY_BATTLE_ENTRY]
+        entry = nodes["关卡选择链_备用_点活动返回"]["recognition"]
+        original, gift = entry["param"]["any_of"]
+        self.assertEqual(original["template"], ["huodongfanhui"])
+        self.assertEqual(gift["all_of"][gift["box_index"]]["roi"], [46, 29, 65, 45])
+        self.assertEqual([item["expected"] for item in gift["all_of"][:2]], [["好感度"], ["我的赠予"]])
+        for index in range(1, 5):
+            self.assertEqual(nodes[f"关卡选择链_备用_返回{index}"], {"recognition": entry})
+
     def test_last_fallback_returns_from_chapter_selection_before_finishing(self):
         nodes = SETTLEMENT_OVERRIDES[DAILY_BATTLE_ENTRY]
         self.assertTrue(nodes["结束"]["inverse"])

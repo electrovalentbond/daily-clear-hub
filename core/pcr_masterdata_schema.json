@@ -1,0 +1,1349 @@
+{
+  "format": 1,
+  "tables": {
+    "abyss_schedule": {
+      "table": "v1_e453cc108f1aedecfa1578aed3725210a79c471af06005ee01de218faa9947c0",
+      "columns": {
+        "abyss_id": {
+          "hash": "8adcb5a42baad323938caf4fde444f78084fd792af81332daf5962f493e7a129",
+          "type": "INTEGER"
+        },
+        "talent_id": {
+          "hash": "14a26d7e24cf1bc95d8242e5a540e92e6d8d9b416ffd1e73724203921f7a06af",
+          "type": "INTEGER"
+        },
+        "title": {
+          "hash": "e4e1d34b49f0a50d9171afa412891c1ca029cc84ac7c55ec74491f307a62b947",
+          "type": "TEXT"
+        },
+        "boss_ticket_id": {
+          "hash": "9801b78b5b53e04b6d239fe2bd31ee57808707157c05764d423657e6d839feb3",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "b837508f31d61869aebfe9d4c04703baddcd83437271539b961a11789bc921fc",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "722fd4d355e54b85e9c64b5af464b9f6d8e9cec0a2f00e2603653d604bbf559e",
+          "type": "TEXT"
+        }
+      }
+    },
+    "campaign_freegacha": {
+      "table": "v1_7437d77d972a6ed7c244228b430a24b177185f23729afccdaef2db609a33a5a2",
+      "columns": {
+        "id": {
+          "hash": "733bd935fe6a0a162b29de0e621bdf9d7713de1a450d4963bac02b5d21b85acb",
+          "type": "INTEGER"
+        },
+        "campaign_id": {
+          "hash": "127216b49a282fe8595da383285a7c9fc68cb0d8288a3aa5529931e7208f0bc5",
+          "type": "INTEGER"
+        },
+        "freegacha_1": {
+          "hash": "36cc7394104f48924ec28d91efdabf952c68c64ce6f8e9eea3a6bf26e5477420",
+          "type": "INTEGER"
+        },
+        "freegacha_10": {
+          "hash": "1bcbcd99acb476c125f5231219526f15981e66babe2ff62240c287ff14988e6c",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "451d34f18a2de38b4503e50be2e6f76c218dbf7beaf0a6588213dbf9f67c1881",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "2a154fbbf8fe9a696a773c4d9ff6ec9efe9f236a83ffe30a2ef9efd04f7cb5e2",
+          "type": "TEXT"
+        },
+        "stock_10_flag": {
+          "hash": "34fe0fab95f1ce69b38a1cdcecabf318986e64b4f650e632117e854fc4d071da",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "campaign_schedule": {
+      "table": "v1_69424f0af743a7e16ae540a87302306cc7f1bad20775d41aa0e0da789f699195",
+      "columns": {
+        "id": {
+          "hash": "de791cccd54556de791970dbcab1bf8920c4c48b04d5e44f441acbb22aee9974",
+          "type": "INTEGER"
+        },
+        "campaign_category": {
+          "hash": "edfba87a1671000c884278255527e709ab849706c14716ae74b3e079cbb5ab34",
+          "type": "INTEGER"
+        },
+        "value": {
+          "hash": "c7be000e6d3596fc9a01cf41292d3505cf8cf634e8a06dba842543884864849c",
+          "type": "REAL"
+        },
+        "system_id": {
+          "hash": "6cb05f36e506d2f6cc06d02757109f7c5be4d61d335379a0ea239dee2183164c",
+          "type": "INTEGER"
+        },
+        "icon_image": {
+          "hash": "a5cd4db28e4ae34a1d04e1bf9b6fba4b7cbe0acecd5f15b123b82dcd1e16f04d",
+          "type": "INTEGER"
+        },
+        "lv_from": {
+          "hash": "f6253e49c945c4cdb88325349cb980edbefe282d479be9d03a45b598f552fbfd",
+          "type": "INTEGER"
+        },
+        "lv_to": {
+          "hash": "5853124a022c5b54a14eb8a70b0a7da515c60dd9a7a9d091bf5c5ec646cc1299",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "d9f612035cc200e10c83efd36c1c843065011fb733ea9eb45b8b152a020d743c",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "73a18479fcd2d5191acd8990b38ec4684a41075087bcc9604a00e9bd7adf2423",
+          "type": "TEXT"
+        },
+        "level_id": {
+          "hash": "3a12e172147b3c48af96272eacb089f6875efd3da9e19febc038155b853e021c",
+          "type": "INTEGER"
+        },
+        "shiori_group_id": {
+          "hash": "3a5d9929352f9a501258c92ce29c1b7801bddef97a0c29b40766260f1c94fb21",
+          "type": "INTEGER"
+        },
+        "duplication_order": {
+          "hash": "06e01f1eff001813442b2d6cfbda205b6d43c71713c31d2da78ed42c00b6832d",
+          "type": "INTEGER"
+        },
+        "beginner_id": {
+          "hash": "d70e49ec2ed6eeb9cfb3f2580bab73f3f2b6ada02521f469837ccbf2df187372",
+          "type": "INTEGER"
+        },
+        "campaign_type": {
+          "hash": "71d7c4ba0ba9b424d88a7d8ef11a4a1c71111d83ab075379d1da4b9b65403be1",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "clan_battle_schedule": {
+      "table": "v1_74bde0aea50434815d2e25b3a60c6596637b9692ef1fabf603685065610b9f98",
+      "columns": {
+        "clan_battle_id": {
+          "hash": "9079499a5f98ae4771329da68666a413b2dca789248098dd1366253bccc09d29",
+          "type": "INTEGER"
+        },
+        "release_month": {
+          "hash": "5b223754a30051f6cea80f824c75374ab9336f08c0fa6aace8cd44ac1e10d3f8",
+          "type": "INTEGER"
+        },
+        "last_clan_battle_id": {
+          "hash": "122b26b1eaa6b50d5fc267bb1e1e77e80058563c2e76cf9ed92d648b75a324a0",
+          "type": "INTEGER"
+        },
+        "point_per_stamina": {
+          "hash": "cf3828a9356400f8d788eddc90c7deb38af8d36a28da6eb2142669d3aef5fa2e",
+          "type": "INTEGER"
+        },
+        "cost_group_id": {
+          "hash": "9da039188eceaef2aa9d3ea076255c697be90a49bcb1a10e19025a3270769dd2",
+          "type": "INTEGER"
+        },
+        "cost_group_id_s": {
+          "hash": "95606e0bb56aeaede5dd68fbda4441073ce733e2c83dd01fc76af819af5fcf77",
+          "type": "INTEGER"
+        },
+        "map_bgm": {
+          "hash": "4d3b89590191f8c96ba235883f0965b87c765a338ebcb1aab3f82ca34b9ca236",
+          "type": "TEXT"
+        },
+        "resource_id": {
+          "hash": "51b5022f6ea5f9388a3ddb9680a71b6e85ce4ed9df1f97265e2c387b4fc57505",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "0a9b5f672e4beeba7e0cdf53406cd5214c359154d93bc89a5cc88366a6f6e3d7",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "6dc422cdda97541d8d82f7375260f866779083ee0acfadfbb8da236b5d8dc110",
+          "type": "TEXT"
+        }
+      }
+    },
+    "dome_schedule_data": {
+      "table": "v1_d4ebb208084b4115366d26fe9967ea552ec9305bf330695b851f4f97f91a7aaa",
+      "columns": {
+        "schedule_id": {
+          "hash": "16424654cfd5d94b0c0ae048207d7744e8a07299728e0a6bfaa7cf976ade33a6",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "b556185048eb5c8d8ec310c04a77122cb0680d55885f0c141ec7564709a142b3",
+          "type": "TEXT"
+        },
+        "count_start_time": {
+          "hash": "c405cab130dd32a89806f8012659fbcf5e775fbcdd1611f4b260478a06e56359",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "20ebad3556ec7304468240dc649c0648431d0f1ad0cc8cfb1e7d9277b9a76121",
+          "type": "TEXT"
+        },
+        "close_time": {
+          "hash": "c6fd72d5831800db3f43709e6bd22aaa5e166c7dfdab9518c2a86bb0bc8958a9",
+          "type": "TEXT"
+        }
+      }
+    },
+    "event_story_data": {
+      "table": "v1_c49931fdaeaacc296263097195afd6c55c94eebeb3d6628877634c3ed3e78fa4",
+      "columns": {
+        "story_group_id": {
+          "hash": "2788deb27371aa93927adf24b97c95f21b91958da5a7f9a1a28740b4b298f462",
+          "type": "INTEGER"
+        },
+        "story_type": {
+          "hash": "fa50ecd3f758b290b57a3f1596d11a82f307b33681e7818715a9d69794aad78d",
+          "type": "INTEGER"
+        },
+        "value": {
+          "hash": "87efe119be1d61d517dfbd34569bc718cd56838eea82fadebe5681f00ac1f755",
+          "type": "INTEGER"
+        },
+        "title": {
+          "hash": "9f875560bac9924ea361e0051d725e1c2a07a08639d4cfbdb95e1336682fcdff",
+          "type": "TEXT"
+        },
+        "thumbnail_id": {
+          "hash": "738c4928c61b7409302ba8da6c40c833d3737259e58ee7f1f0614a95fe65e9af",
+          "type": "INTEGER"
+        },
+        "disp_order": {
+          "hash": "b9ccc6d25af581cba6f84d4936bd1fe5c6bc1c1f4d193f23ef479a32c0467960",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "8505baa88790a129eaef5fdd4865d89502a6c3a227cb4b8ea78f2a3f6717fba2",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "86e805ccd87c2cd18b005ccad5bf1c6cd328316fd37f9913be50cf50a7ba9833",
+          "type": "TEXT"
+        }
+      }
+    },
+    "hatsune_schedule": {
+      "table": "v1_189be569eb0ef9dacad2c160b9c131b4e92baed100be298dbe3dc8e33464123d",
+      "columns": {
+        "event_id": {
+          "hash": "7d5b31c77ee2ae8241d8bca0f655556dfbfbd52040c6312bb80a3baa315c9bf8",
+          "type": "INTEGER"
+        },
+        "teaser_time": {
+          "hash": "86c9dcc07f2b3df0be1ee5cbeb06bfb1a08a01908fd6a0438557490c39705b3e",
+          "type": "TEXT"
+        },
+        "start_time": {
+          "hash": "19bb2739013f66100d038373cd7c410b47c83de32343b6181b317961e2676d8b",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "a71e62f40641c6566f6cd4aee00d1d916c257f08fa9fd62ab3cbedda7e9be53d",
+          "type": "TEXT"
+        },
+        "close_time": {
+          "hash": "239e78f74fe8695b120049c46bc35e9c5729175002d5ef5c36741dfa68142086",
+          "type": "TEXT"
+        },
+        "background": {
+          "hash": "2379e96deccf9173ad651e7eb347b0ff5a8d31c4c7d70bbed10afd2979ffdcb2",
+          "type": "INTEGER"
+        },
+        "sheet_id": {
+          "hash": "81ca690a6c03a380e9c60b67dfb083632861e398313ccb2cfb0f956e6c8eb6c1",
+          "type": "TEXT"
+        },
+        "que_id": {
+          "hash": "f0c75f06aef703a445f5ed30ad375c930433ae9cd7c2970b9719b38e075523e6",
+          "type": "TEXT"
+        },
+        "banner_unit_id": {
+          "hash": "d635b4646f31c5bdff5b07744732921d9a91bbd237c36f2ab68fde068a69138b",
+          "type": "INTEGER"
+        },
+        "count_start_time": {
+          "hash": "8267dc2d878e0206abf2eba0bcdd3032c0bc81b1048bc4d61d5a3e717f21f259",
+          "type": "TEXT"
+        },
+        "backgroud_size_x": {
+          "hash": "81bc2b4572c8a05f928621705f0bb652f55f76071adbf307770e452ad325374d",
+          "type": "INTEGER"
+        },
+        "backgroud_size_y": {
+          "hash": "2701ab318b17fd6ab6c7c55ec01ba3c6dc3c8eb8815fec5441337e84f4eead31",
+          "type": "INTEGER"
+        },
+        "backgroud_pos_x": {
+          "hash": "efbd484863b91b108200d76e48066d616decea4cbae9950fb771b1c2966c4ae7",
+          "type": "INTEGER"
+        },
+        "backgroud_pos_y": {
+          "hash": "eb63cecf7d12d271b8c2813626cd1ce4fca6f1d835b067c3ac477a111c53b8b0",
+          "type": "INTEGER"
+        },
+        "original_event_id": {
+          "hash": "62f7285f9b2089bd099ff3171b20ed40d76c1775f9a37f27392f6702f5cda003",
+          "type": "INTEGER"
+        },
+        "series_event_id": {
+          "hash": "0a93b54951354aa0aa21194f9b01fec0ad415aaedea5a6760edee7a473649948",
+          "type": "INTEGER"
+        },
+        "teaser_dialog_type": {
+          "hash": "f0336a4bfe8d60e1ac0d19879b077ea36c03c680e98493628a1fccca6a0a33d7",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "mre_schedule": {
+      "table": "v1_2aec31ee0d68fecf3c2e15df86243330139518d96c5abe4cdd7036b0afe2c075",
+      "columns": {
+        "schedule_id": {
+          "hash": "a054b327ce229c383e4f448f7447c8931aab3177bcaeadeac9387e0ff2169f9a",
+          "type": "INTEGER"
+        },
+        "mre_id": {
+          "hash": "067d215cd740e6ce88fa108c7bbbba8927460a43a4886b84811b845f56b83d1e",
+          "type": "INTEGER"
+        },
+        "event_type": {
+          "hash": "8033cf83cd224add30e0e347f0330a43f2b745000719c120989071c6515cac23",
+          "type": "INTEGER"
+        },
+        "max_raid_hp": {
+          "hash": "7f3c7c3f393029df6c9edac6232d973ee7ef9478b9c4ca6de07e7761723043ec",
+          "type": "INTEGER"
+        },
+        "teaser_time": {
+          "hash": "8da72bbc6c311775445801e4a19e1582e214ae365e6214c4e93b11e6b40c506c",
+          "type": "TEXT"
+        },
+        "start_time": {
+          "hash": "02652cb1a19f69b7a58a7986c02bfeecb70ae5b7f94ebb1c6fa7a18e92851a28",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "3b25957c06620d68c8b10b09fbc1edbd85da5c5b713c212689376b7c2e9d08be",
+          "type": "TEXT"
+        },
+        "gacha_id": {
+          "hash": "5d9d4b85506a10ee8d1796fa1b8f7b6df4e14a057d6fda9d2e70d08d93e5dfc5",
+          "type": "INTEGER"
+        },
+        "gacha_ticket_id": {
+          "hash": "165f8964876e20b041a73c1b5256b817272de183e21ecfb35ef55c2249092369",
+          "type": "INTEGER"
+        },
+        "boss_ticket_id": {
+          "hash": "0ec29c374430e43ef0bb613686f5e94a0f00e0bea840cfa337225197a73d5226",
+          "type": "INTEGER"
+        },
+        "reminder_day": {
+          "hash": "4f8ca730ae7eba9b918d9fd82d47b9e2a84a2f7266a3d1f378b2da2e86d6ca06",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "secret_dungeon_schedule": {
+      "table": "v1_4b876fda6f5b9c76f09a32a72d17d955e3b88eb185131c7dffb1162d176a716e",
+      "columns": {
+        "dungeon_area_id": {
+          "hash": "597ae322d4904aa7cb917e695e034d560fb80c71c692405870d51c36775cee58",
+          "type": "INTEGER"
+        },
+        "teaser_time": {
+          "hash": "ab4ec68a53c1117f5f177532b8fc8107fef023e99f6bae540e49093d87fec4ff",
+          "type": "TEXT"
+        },
+        "start_time": {
+          "hash": "794ab83552aa82a7033fd5cbd8d9a0f42e688f57ecef07592f5d2c38e9829fe2",
+          "type": "TEXT"
+        },
+        "count_start_time": {
+          "hash": "1806eedcf836ea2dcf3c15460d4dacdf602ef3845a96058baf4f7762eb9b6df6",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "313d9f05a53e41b320004a39dbcddcbaafa53950e71965c3af14ef2fb6060837",
+          "type": "TEXT"
+        },
+        "close_time": {
+          "hash": "c12c6917855ba7ad1cce2719b4f1eee39ebe955c860c50c1605e5fe9d7f01cd7",
+          "type": "TEXT"
+        }
+      }
+    },
+    "seven_event_setting": {
+      "table": "v1_7bc609affd79699ec7841df8bba95e4a365b02e6e4d4517f72617bf8b8e130e9",
+      "columns": {
+        "event_id": {
+          "hash": "844336c52aad0706242cf595cab94cc896ab14966b1ef59abe745672a80776dc",
+          "type": "INTEGER"
+        },
+        "title": {
+          "hash": "25e36ef48b9960dd88d8bc69b8145d61b958dc05dc8ff36ab94746b970d0e0a4",
+          "type": "TEXT"
+        }
+      }
+    },
+    "seven_schedule": {
+      "table": "v1_4acabb07a79b6d18d7d42412dd56b24b5c0d3a063e28075cd42bf45fdb15bf29",
+      "columns": {
+        "schedule_id": {
+          "hash": "8dc3ae8b17fc762bd59f0f8c690357ca14bf7591781803afbd13aa65e3953724",
+          "type": "INTEGER"
+        },
+        "event_id": {
+          "hash": "bc1d770ca69c31ea4aceed9810c3f051c8eacd51ddde35f916880d2d9ed4edf6",
+          "type": "INTEGER"
+        },
+        "event_type": {
+          "hash": "2ddd9c9dcec7d5b0a15a6e844437d72fe2e70e0b76122dcdb295e08c28c824a2",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "2367ad92c3115dc1d6dfac36643cfad33b920c9e9d3a5bfd542373818ae94c81",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "12f4fba0953d9726f8fca4e9c125b35a2b7229842a132bc34651b9b5a5718fad",
+          "type": "TEXT"
+        }
+      }
+    },
+    "skill_data": {
+      "table": "v1_ed3c6068334b157dc9285feafa248b3f8fd58973b3b647786b9940c6594a7079",
+      "columns": {
+        "skill_id": {
+          "hash": "cceb57e3bdb7cf9b4971278598c88cdbf799d615fbe7e1dc540eb43f22719a8c",
+          "type": "INTEGER"
+        },
+        "name": {
+          "hash": "748cb52644ad77530e8a521aae62e13a6eb5f61161e6e3d7b93935ffe1c9745b",
+          "type": "TEXT"
+        },
+        "skill_type": {
+          "hash": "c90e98b5041771c2899e5e91b588e70eb8f910de80ab3d3eaefc358f4f27b509",
+          "type": "INTEGER"
+        },
+        "skill_area_width": {
+          "hash": "3b5e14e62bb649b06e51a5fe07715ab5d6a00446abd81174648a194960b653f3",
+          "type": "INTEGER"
+        },
+        "skill_cast_time": {
+          "hash": "d6d0e8b25c464730ea5f9001045479e86f7ef3fd55e60f7160ce883be05d2639",
+          "type": "REAL"
+        },
+        "boss_ub_cool_time": {
+          "hash": "8e634eaa9fd41ed55ba0ca548483f04f732d7c3bb658440a7c056443fe9bad25",
+          "type": "REAL"
+        },
+        "action_1": {
+          "hash": "0631d52577c34367803832c879bcd186ea06030f392d19b92438a5354ba609eb",
+          "type": "INTEGER"
+        },
+        "action_2": {
+          "hash": "7b7d6cb6115c955565f6ef877057bddfcf847ef25781386f9c981e3e4b4f8d06",
+          "type": "INTEGER"
+        },
+        "action_3": {
+          "hash": "7bbbe38a0e13ebc2e68da932735b0e3f1b0ba138511799a0131ff34a4a8ec754",
+          "type": "INTEGER"
+        },
+        "action_4": {
+          "hash": "e0491de038a202cc422cd80e247713a52add6153653b3897b29514fbf8a8fdb7",
+          "type": "INTEGER"
+        },
+        "action_5": {
+          "hash": "b85aef766db3315a3b4e2cb4e76d4d7cf7246c519c47fff03273899aa8369ba7",
+          "type": "INTEGER"
+        },
+        "action_6": {
+          "hash": "60679ea43ff51fc105128de3b5f74c5a0bb12afd308d746b8d26f89d52cebb66",
+          "type": "INTEGER"
+        },
+        "action_7": {
+          "hash": "07c5e28faa080d37f1b839f42da6af9c394fc5a3db16908bf36f9f44166a8d52",
+          "type": "INTEGER"
+        },
+        "action_8": {
+          "hash": "631f66f1ba6038564a2d2bc75720564b9b5100e84565245abf2459b22f3790c2",
+          "type": "INTEGER"
+        },
+        "action_9": {
+          "hash": "e82da132c2ffbc03561d4f36f87a4847944719e70e7072225951c743cb5f1b47",
+          "type": "INTEGER"
+        },
+        "action_10": {
+          "hash": "3db889698a8fe01eecc9355a69b2e9a72198b0ba58168ede565390838936af48",
+          "type": "INTEGER"
+        },
+        "depend_action_1": {
+          "hash": "0e210128cffa1a7da1f33470b3e2443ea487e94856dd0bdd33f04abdad80a1f0",
+          "type": "INTEGER"
+        },
+        "depend_action_2": {
+          "hash": "e1f3eb20e85dceb97215a1e173f0c6a78cfae240a65e034eec70a276588c2004",
+          "type": "INTEGER"
+        },
+        "depend_action_3": {
+          "hash": "12a3765ed8afd6c94a23fd4f90b8b12343f16e177a390c64049f0664256d9624",
+          "type": "INTEGER"
+        },
+        "depend_action_4": {
+          "hash": "d8ca9266a8bb9732499f83de7e4cde92522e1003eb437b26e7314804f72bab3a",
+          "type": "INTEGER"
+        },
+        "depend_action_5": {
+          "hash": "256cac7270383d4d2309a47888b1b355b72aca30cbf57acd8fb77001096bb023",
+          "type": "INTEGER"
+        },
+        "depend_action_6": {
+          "hash": "ae90ebf7cdd19fb928e92d194ce7511c397a5ac22f5a514422564e4362f4c287",
+          "type": "INTEGER"
+        },
+        "depend_action_7": {
+          "hash": "fecd6ea23f668b1d9f1f305aaa8722d2112e162a1b1594b78ff01f8cdf499a13",
+          "type": "INTEGER"
+        },
+        "depend_action_8": {
+          "hash": "60f07e15e0f5e087cc7040e6b71f2015dac08e0fcbd5e9bc3030383f83feb7b8",
+          "type": "INTEGER"
+        },
+        "depend_action_9": {
+          "hash": "ec15c88ea54517f0da0e17ab84432d23f347e0d68917f4b35fa4dfb08e4b76e3",
+          "type": "INTEGER"
+        },
+        "depend_action_10": {
+          "hash": "cd9ab37525835eba92b0411e279e5b68df6b9d66267dfdb5aabec201241b13e9",
+          "type": "INTEGER"
+        },
+        "description": {
+          "hash": "7c84e43332643d90df1caa9d5cdd975821a3267ff08a166f4a1b2b4033bf33ad",
+          "type": "TEXT"
+        },
+        "icon_type": {
+          "hash": "2c1481efc3bb8ed455d82d5f39fcc3bf7d76e26be825f5ec43d3c53b2482041b",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "tower_area_data": {
+      "table": "v1_afec51d083672da8e7abf85dc807aeff0d12b14fdb820d153c84d7d26890a5df",
+      "columns": {
+        "tower_area_id": {
+          "hash": "319cdf63de2f92829be6c9474b21e0e669279b3a8133b2bd9f8374a4a52ca91c",
+          "type": "INTEGER"
+        },
+        "max_floor_num": {
+          "hash": "4e8d5bd1029ecc552a7303b734555790af841871cd25cce5c021b6edf5a69d73",
+          "type": "INTEGER"
+        },
+        "cloister_quest_id": {
+          "hash": "0022aa99b9de59bd6ce689f8d54a937d76e49a3e635bc85c936f0b464d8c7e23",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "tower_quest_data": {
+      "table": "v1_30a1827b1e3566812241998bde600c77b18d6ed93d0214aa68de69d9be360fb2",
+      "columns": {
+        "tower_quest_id": {
+          "hash": "0af59dfa63ab00a159bc9763a590c7ed1e6b2f0faf72b66d5c39225f35c3aa98",
+          "type": "INTEGER"
+        },
+        "tower_area_id": {
+          "hash": "1caaf937698ab09de7c2c72c9ebd36531c632033bbbe9a21d78f9cbda4b7c7d6",
+          "type": "INTEGER"
+        },
+        "floor_num": {
+          "hash": "2c0f4e78ef40e2895f880a2cb9dcf6e1c6691696bcfc68b47ecd23fc3775adce",
+          "type": "INTEGER"
+        },
+        "stamina": {
+          "hash": "a3e29af54c963322c6eb9759bc4deef874b89247c000dab69c929ced01aceac0",
+          "type": "INTEGER"
+        },
+        "stamina_start": {
+          "hash": "0f1c39a48decdab74dea283e73d516b07fb177da50356fc69f4d716cb3e42728",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "tower_schedule": {
+      "table": "v1_360277df0b4b0f67e51a369fdba71c3d7c10d10cb7d7f5bc9c451fff957ee3de",
+      "columns": {
+        "tower_schedule_id": {
+          "hash": "5031c1ebdc60fb5b09ae4bab9867c64e9b3a9593d3eaf9a41c2f510b8edee3c2",
+          "type": "INTEGER"
+        },
+        "max_tower_area_id": {
+          "hash": "dd35081d3b8517deb5e10c842fb06ade64766722d7577c93c5ff982bbdaaeb16",
+          "type": "INTEGER"
+        },
+        "opening_story_id": {
+          "hash": "01e35f0e7fc169eb047c0960cd076b7a78c0b4a2d9f1438b050f7bde296a2e91",
+          "type": "INTEGER"
+        },
+        "count_start_time": {
+          "hash": "e3275cd5e0c303ce0634f13509f9c08b4d4068dbe7d6f39781a8fc4832651e67",
+          "type": "TEXT"
+        },
+        "recovery_disable_time": {
+          "hash": "90d99f0fdf9f0ac0b5c70cb817e25a09fa93fc405d740fe5ad561078ea27a374",
+          "type": "TEXT"
+        },
+        "start_time": {
+          "hash": "f698ea9cea923ede54290a9983e96507507fe5f196b998d5207e1ef287530427",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "b3193db5c382e11c725797c593f2f59f20ff82ad2480f9cba5f8eba7635c45cd",
+          "type": "TEXT"
+        }
+      }
+    },
+    "unique_equipment_data": {
+      "table": "v1_2b6cf80b0a6e55c51c95e6d8c1109c75721e955d0682bd2d06f10481ae44926a",
+      "columns": {
+        "equipment_id": {
+          "hash": "ae62719d90d5e55a6fcb4059dc192217fc890e49c0aa0fa771d0ea63c2f7651b",
+          "type": "INTEGER"
+        },
+        "equipment_name": {
+          "hash": "b4c3ffe895d96f01ac5d652da20097e5776062836850ad210ebf6d9b5c0bfec4",
+          "type": "TEXT"
+        },
+        "description": {
+          "hash": "99e06d3aa662b5453724436e540d4a9b5df9294073d7c11e4997ac406d56c260",
+          "type": "TEXT"
+        },
+        "promotion_level": {
+          "hash": "395a8bf6d30cecae8ac24b8dcefbfebc8db55db9df5d7dad99b7d6c391df2af1",
+          "type": "INTEGER"
+        },
+        "craft_flg": {
+          "hash": "129e2945e8103a05cad48985e7d8c3ee3672e2e971619e9ec1c09e3abdefeea4",
+          "type": "INTEGER"
+        },
+        "equipment_enhance_point": {
+          "hash": "bc7e5fe5abb2b84e46bad642920b87adc0c750fb7ac00f424982ffc7c4b4a053",
+          "type": "INTEGER"
+        },
+        "sale_price": {
+          "hash": "1fdc7909366ee69403540f047e35045437b11b78a7b76bef59db6a6382211ef0",
+          "type": "INTEGER"
+        },
+        "require_level": {
+          "hash": "75ac49966473186d895b11ce37a93364aedb93e6ac0d31d227fb855c697da9f4",
+          "type": "INTEGER"
+        },
+        "hp": {
+          "hash": "85ef38d7232bbbacfdf78161e839263fdf8704f21c12ebdf8b637e0f5e2216c5",
+          "type": "REAL"
+        },
+        "atk": {
+          "hash": "d1dd22033b8dbdbdc8baca942fe9c4b89ff7fcd3a04065d919ce101ddf75bf4e",
+          "type": "REAL"
+        },
+        "magic_str": {
+          "hash": "d9d8af514bc83349f0bff0e8c54938ab8d701edd46bc955bd1421f9f9d9d0acf",
+          "type": "REAL"
+        },
+        "def": {
+          "hash": "1f06d8ef69b5a901bdf23e14c6709f34b6e72668e229cd5a7b994500118b6af2",
+          "type": "REAL"
+        },
+        "magic_def": {
+          "hash": "8710f0c57c38f995f5111bdfe7f9d2c2a41964ef26bccfcd522fab137b441e26",
+          "type": "REAL"
+        },
+        "physical_critical": {
+          "hash": "d86c00215e55c922f953a3263fcdc575d7e1a43f54782214428c2a0c5144775a",
+          "type": "REAL"
+        },
+        "magic_critical": {
+          "hash": "e62eb4618e4d07fd3e1062e0989977a5ad822849761bf2fed85e51a9be013224",
+          "type": "REAL"
+        },
+        "wave_hp_recovery": {
+          "hash": "9ebf16e3089f8b2d7691ea550300b4b216040c0ca2ab17a7221269112fa5e694",
+          "type": "REAL"
+        },
+        "wave_energy_recovery": {
+          "hash": "b6de3144ea7797f88a51a361372a0c9c9234750afbdc0ea460d9f3a808eae373",
+          "type": "REAL"
+        },
+        "dodge": {
+          "hash": "8f83d063bfa5ab830978823a2ad9722f2b0eef5e13a05c6e4a2e0557d2815463",
+          "type": "REAL"
+        },
+        "physical_penetrate": {
+          "hash": "3e462d1805350a6035024d89fceb0942946d9da45dc24dacdeef9e4983cb47e0",
+          "type": "REAL"
+        },
+        "magic_penetrate": {
+          "hash": "b48dcf4a173f66ab28a2c51f17d4288e2e9211541359807e4e8061f4a71582af",
+          "type": "REAL"
+        },
+        "life_steal": {
+          "hash": "e628602baaec12caf777882665f486b938d38a261682da41a072db740f53f30a",
+          "type": "REAL"
+        },
+        "hp_recovery_rate": {
+          "hash": "be394b38841124615f52bd8e9afac44027496cdde87eae616247601d1cd1a974",
+          "type": "REAL"
+        },
+        "energy_recovery_rate": {
+          "hash": "e532e66746a02ae3f90df07d6568ecefaac0c523e48c37283aec51f2547fa01d",
+          "type": "REAL"
+        },
+        "energy_reduce_rate": {
+          "hash": "9ccc29ebbd8d2660a98fc031c89eb1847a0f82edd32b106de50d3db00c98e908",
+          "type": "REAL"
+        },
+        "enable_donation": {
+          "hash": "84939b5cabc84a7d6b7bbef5eac995bc252710db25d0a41a1a79693e87a19179",
+          "type": "INTEGER"
+        },
+        "accuracy": {
+          "hash": "14b827c0516930c9a0ce5f8b6147033d77970fc1fab600c4ba0d8e197f9aa852",
+          "type": "REAL"
+        }
+      }
+    },
+    "unit_data": {
+      "table": "v1_ed1b52317ac09b3d790c8feebcfb4fb224b0a1cf16034f167e128f147a09da36",
+      "columns": {
+        "unit_id": {
+          "hash": "f75435a43085a92bc9f15b695625f9a7acf093a5c2d478e1c552c8e988d1ad08",
+          "type": "INTEGER"
+        },
+        "unit_name": {
+          "hash": "34775f918c8574da038a37a13c282eab5861cc3c97097e5b9bf721c680576001",
+          "type": "TEXT"
+        },
+        "kana": {
+          "hash": "33eac828cf6329bf7394127191b430d777f88ce958abea00eb428e0b1df88249",
+          "type": "TEXT"
+        },
+        "prefab_id": {
+          "hash": "c7f542d04abbd62f209fdaadd0b27d6862819e4ccb09118d6224632254196b2b",
+          "type": "INTEGER"
+        },
+        "prefab_id_battle": {
+          "hash": "b31364439192d30a9289f2c26be92467f87cd9e0e75eba7a92c38dc423b059d6",
+          "type": "INTEGER"
+        },
+        "is_limited": {
+          "hash": "4c3a71b99a2765b6a74cd358a524eee55305f3eb51e065c71deca8392dcc0642",
+          "type": "INTEGER"
+        },
+        "is_collab": {
+          "hash": "4559d80bc26905d40be6134dd06906d527be9afda5ceaf2910b8e6834d65b102",
+          "type": "INTEGER"
+        },
+        "rarity": {
+          "hash": "74cc03dbde4330748cbb6593b92df25dc1e4c51a718bb44260ceb43eaf090504",
+          "type": "INTEGER"
+        },
+        "motion_type": {
+          "hash": "bef4276a336e98880b2b9e5aa5f662d509529e62ae7dcd352833650d01bf107e",
+          "type": "INTEGER"
+        },
+        "se_type": {
+          "hash": "44398d00746fb0f6ca9b9a0074cc4a89ca0fae90f05a08d818d0ce9ccfee3153",
+          "type": "INTEGER"
+        },
+        "move_speed": {
+          "hash": "2ba433974cfa95b7acbbdc7268299c074c3443308c9b8c589eab7a83352f35f2",
+          "type": "INTEGER"
+        },
+        "search_area_width": {
+          "hash": "949046bf2ef05c2e5702e082c4e01f3459d8dd00ba93a39ff25044bbbfee4327",
+          "type": "INTEGER"
+        },
+        "atk_type": {
+          "hash": "947a1309954227c71e7e4d626d4aafebb1507d31070838ef8a0e8fbcf0e067e4",
+          "type": "INTEGER"
+        },
+        "normal_atk_cast_time": {
+          "hash": "51da6844fe9d11849c29dff4887bf9ca2a82ce45ee853821a9624749118adcdb",
+          "type": "REAL"
+        },
+        "cutin_1": {
+          "hash": "fb2fde440110466aad07c380e7a375af0799b627914edd2b6dc407f4a76f1fbf",
+          "type": "INTEGER"
+        },
+        "cutin_2": {
+          "hash": "103ae490be260b51781268f7c94c9e5e3ba287d27b89318c35b71ac722743600",
+          "type": "INTEGER"
+        },
+        "cutin1_star6": {
+          "hash": "9547f458f97f9a6e0656a6da618d2f0a263d4faca766d620cb064a00c21ef6f5",
+          "type": "INTEGER"
+        },
+        "cutin2_star6": {
+          "hash": "bdc43d236a42341827003b7ed242f55625544d8762d58840f0ca56c3488c7662",
+          "type": "INTEGER"
+        },
+        "guild_id": {
+          "hash": "d78422fea1bf7b8601169a8ba88ecd9ef6625be7af3882298e73682343d17c94",
+          "type": "INTEGER"
+        },
+        "exskill_display": {
+          "hash": "e098bc3a79e9f6986af3d03fedd3ac915fd1400d71d6dd53fd6766a47efc92ce",
+          "type": "INTEGER"
+        },
+        "comment": {
+          "hash": "a5ba581713a346fa2d36f7f2e4d17b702ecbb710869e4b39168870371033ab15",
+          "type": "TEXT"
+        },
+        "only_disp_owned": {
+          "hash": "19f014a94ca91ad03b0328b5761490799a30c60f8dc297ea7e5b862cfecac2b6",
+          "type": "INTEGER"
+        },
+        "start_time": {
+          "hash": "9bf42039e9564806ff3f835888ff2869d4998d61b4a6f04b98a4816d12f6ac35",
+          "type": "TEXT"
+        },
+        "end_time": {
+          "hash": "7b4f749bdec6806f1e35252422b424af8e0a88af17904fbf355854f89a925528",
+          "type": "TEXT"
+        },
+        "original_unit_id": {
+          "hash": "75ce49cde5e37331d4f0687f9a6c6aeecce5bf5dbf67107aba2a0f3167b881e5",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "unit_profile": {
+      "table": "v1_5b1381cea6690da0c148e5e9e5f7ca6219f37598dc5d471c2e0ee373cdd3efa6",
+      "columns": {
+        "unit_id": {
+          "hash": "f0d786006f9c0af4295d9afe7e0f4fec2e10acfe0d88a6a43b2b29c87eee99ae",
+          "type": "INTEGER"
+        },
+        "unit_name": {
+          "hash": "0090ecb259be71e3607add5003b45f2df0f03834c9b4c674b45aaba252dca668",
+          "type": "TEXT"
+        },
+        "age": {
+          "hash": "afa555747a5037d6309954eaddc0f084b87131b63530fa0f7e605c20c3431190",
+          "type": "TEXT"
+        },
+        "guild": {
+          "hash": "eb30f3761fca076022084c581ddd253b75cf03adfbc633454c3d13c9dfd0c4ec",
+          "type": "TEXT"
+        },
+        "race": {
+          "hash": "aeba082e8e2c2a6300986fac591646d97558a0533afa1234748b85fafbdbc2b5",
+          "type": "TEXT"
+        },
+        "height": {
+          "hash": "88da47e1a1d2fdd976b40c5f3670857c2bc0d4b4f56e52dcbd3978bbf952acd3",
+          "type": "TEXT"
+        },
+        "weight": {
+          "hash": "ea44dfbb0ccaf7cf04bd0b706f1cc14d15b19ef5d3d0477b022d011785242afb",
+          "type": "TEXT"
+        },
+        "birth_month": {
+          "hash": "1a21018444b6a01ff565961509bfa12d73e1f7b3aa9883c1c68aaa64e7be4d22",
+          "type": "TEXT"
+        },
+        "birth_day": {
+          "hash": "7ad9d10c3957fa72c0385f3577e00dd82559b0abe46414ad599e2fc607b4cf6e",
+          "type": "TEXT"
+        },
+        "blood_type": {
+          "hash": "379ce90ede24c867cdbe08081a6c017da0b0fac111fd16fb571e7ad32da8f28c",
+          "type": "TEXT"
+        },
+        "favorite": {
+          "hash": "f5a0b1fdb9a99e435e8a4d033f2402b895cb1d7362bfbb98b561a2a39e9acc31",
+          "type": "TEXT"
+        },
+        "voice": {
+          "hash": "30a70a142b371f385436769e3c77c4db84ea8a8c41b23e8663958e1776b9913f",
+          "type": "TEXT"
+        },
+        "voice_id": {
+          "hash": "fbd0dd93c01eeb11b313a04e36965d97b090cab9c1c55b1f9a82304f7cdbef84",
+          "type": "INTEGER"
+        },
+        "catch_copy": {
+          "hash": "a281308d42b4e60399dc1651239c3b6512ab258aaa6a257d890349ef15d417f1",
+          "type": "TEXT"
+        },
+        "self_text": {
+          "hash": "f6e73ea58f8960f52a806d06e7f43684ddb6b57b735a4aa4c3c4fdd9d4f961fb",
+          "type": "TEXT"
+        },
+        "guild_id": {
+          "hash": "22d19dd731f13e221aa96a7a641103f14fff1f36db6796c25d306df131bbd4fc",
+          "type": "TEXT"
+        }
+      }
+    },
+    "unit_rarity": {
+      "table": "v1_03c89d1adcd3770fd24ddae493378914e69e451fe663258cb351f613f192f1f4",
+      "columns": {
+        "unit_id": {
+          "hash": "7ade869dcd8b53eeaf426e22d8f84765c4c739e7caca5292b6f3c52b81766af5",
+          "type": "INTEGER"
+        },
+        "rarity": {
+          "hash": "a1a8867379a0d5a322e6fbffd714911286e2e279892891a1b9ed23a4942872a1",
+          "type": "INTEGER"
+        },
+        "hp": {
+          "hash": "d27efe74e57456f4e88b2331c8d0b7d9d0814b93d94bb676ce442bfd5cc9a5c4",
+          "type": "REAL"
+        },
+        "hp_growth": {
+          "hash": "6a2d286ccd027a65fb691164557be53f824eae0430991f5477e8509c7c13b2cf",
+          "type": "REAL"
+        },
+        "atk": {
+          "hash": "ffdd9ae3208cb008bf740810b59d99392ef4e26800d60e2d9fd43ab303779a8d",
+          "type": "REAL"
+        },
+        "atk_growth": {
+          "hash": "2f52e7d27213521cdd52bee7dc13b0b99beb0484e2375a4243b9d462e641034a",
+          "type": "REAL"
+        },
+        "magic_str": {
+          "hash": "79acd7d2ccdefd108406e8e312b41221b4d3a9439313d6a2a47af519212d7abc",
+          "type": "REAL"
+        },
+        "magic_str_growth": {
+          "hash": "cc0f97b29a9e804f78e5aec3c5de423a2b0989af2f232b176ec21d277e7ba733",
+          "type": "REAL"
+        },
+        "def": {
+          "hash": "33e438b18eab8d56435e1f25be66bd1d370c89a44efa8edc8cee6f0afc7e8a3a",
+          "type": "REAL"
+        },
+        "def_growth": {
+          "hash": "8caf3dd728a4c50f3a1dd2ce035ced8e19c52d3776f2ac8e33c39666a8758c3a",
+          "type": "REAL"
+        },
+        "magic_def": {
+          "hash": "22319ea2f44b4b2e18dba92df4bb0b3e9b42b8d4b67e1dbdec63eba3cbec1839",
+          "type": "REAL"
+        },
+        "magic_def_growth": {
+          "hash": "929c2cc176ca3c707dde89269adaea6e955796ed3bb09b9cd4eeb2e8a90c96eb",
+          "type": "REAL"
+        },
+        "physical_critical": {
+          "hash": "1c9599e392bbf44693305702d20869b21a62bb00f680f2c33dd512404487f37a",
+          "type": "REAL"
+        },
+        "physical_critical_growth": {
+          "hash": "272889cf846c4d9b5daf6a86e821d21eaf342ab92dfc268d7ce45157cf1492d7",
+          "type": "REAL"
+        },
+        "magic_critical": {
+          "hash": "6d189ef5d57a9190605c7ca292755500e8e976036d1e2d9590462baa30ad3581",
+          "type": "REAL"
+        },
+        "magic_critical_growth": {
+          "hash": "5252b2fa3090f2eaf1abcce818e41d45aff6e95a45106e2e6e499917e3b9c4cf",
+          "type": "REAL"
+        },
+        "wave_hp_recovery": {
+          "hash": "9d79228f19994cf55652e61819620e277cb5b458e8db19e12b14273a74a6e57a",
+          "type": "REAL"
+        },
+        "wave_hp_recovery_growth": {
+          "hash": "b17cc66b0d6bf655c6e5aba1baeb4729c8204dcb3ba994a1dd125c42c4a51d1e",
+          "type": "REAL"
+        },
+        "wave_energy_recovery": {
+          "hash": "37739e6460f2b7f967fd765906d28e2ffc93a930dece8af46748a9de8eacd57d",
+          "type": "REAL"
+        },
+        "wave_energy_recovery_growth": {
+          "hash": "914736367af8fd1b1e80aac6d07c771e410433c53fa1cdb09fb4253faf7474a7",
+          "type": "REAL"
+        },
+        "dodge": {
+          "hash": "4e70c59056e02ac05e8fc85759d991a496dcf516e448dfe439dfefb37a4ba24e",
+          "type": "REAL"
+        },
+        "dodge_growth": {
+          "hash": "2aaeb36994dd0d33c2cb8f77df83a9fc8f0e5bb0e168343c0ac07dccb320543e",
+          "type": "REAL"
+        },
+        "physical_penetrate": {
+          "hash": "e9924545d43c7eff2ee9f81ce587cfe19edfab8a39e1862d40bdace85f4438ad",
+          "type": "REAL"
+        },
+        "physical_penetrate_growth": {
+          "hash": "100f2eef5ad70bd88ebb80d7d643b04c35ef9476089bc6564b75b3bf1b47f781",
+          "type": "REAL"
+        },
+        "magic_penetrate": {
+          "hash": "88f91c16b05aff169de16ec9bdeff2d76a34b49572dabf5092b0144abe58e51a",
+          "type": "REAL"
+        },
+        "magic_penetrate_growth": {
+          "hash": "3a81336237689b00a2ab05e707ff0e9e73052ee739bfcce768446fe317eaecac",
+          "type": "REAL"
+        },
+        "life_steal": {
+          "hash": "87b90ba7f78421ecac2e22ba08a9278f91deaddcb29bd8b48a0b623c31c6ad0c",
+          "type": "REAL"
+        },
+        "life_steal_growth": {
+          "hash": "92c9471f8be9cde44ca0fb831e72b3601fb1e02f81855b258ac407a0479bdaf7",
+          "type": "REAL"
+        },
+        "hp_recovery_rate": {
+          "hash": "5d0670628bebdcaff8627fc0386657f51f36e4333da5b9d59ecbebd16cacff1c",
+          "type": "REAL"
+        },
+        "hp_recovery_rate_growth": {
+          "hash": "8cf221cfc9e950009c7dcf24ef1a722bd9f400699a828f45153ffd8eeb9b1378",
+          "type": "REAL"
+        },
+        "energy_recovery_rate": {
+          "hash": "7c465a6a32aee62721b31fe400a3ce5f630fc092e3ccc8a8d6d3f4608c50e9a5",
+          "type": "REAL"
+        },
+        "energy_recovery_rate_growth": {
+          "hash": "c8ec82e0d7431006efd33cb884338bcc1a0881359f3123208b23ad1002e950f7",
+          "type": "REAL"
+        },
+        "energy_reduce_rate": {
+          "hash": "34f3cc3a99e05a1a216a5e19fc044e05f167657129a284b580ab2ec3ae612b91",
+          "type": "REAL"
+        },
+        "energy_reduce_rate_growth": {
+          "hash": "5b078afe5e0002582a866991db1c4262661128230694f398261379d1dde65dd6",
+          "type": "REAL"
+        },
+        "unit_material_id": {
+          "hash": "202d4fcc439ac36a077523b42b22e826db5a3ee0f3389e4bd6d73e95f71a9264",
+          "type": "INTEGER"
+        },
+        "consume_num": {
+          "hash": "ad6c2a8531bf3e8457fe1f0eedda2bdc70b3933728cf6b2c537affd252c471b9",
+          "type": "INTEGER"
+        },
+        "consume_gold": {
+          "hash": "3af7d4e2c5b99c0fdeac098e63eed15ac0892dbead3383cf5dd18f2198677a21",
+          "type": "INTEGER"
+        },
+        "accuracy": {
+          "hash": "0fcb2403441bb38322db7d5f9cba6191f518942e905aade2487de08f0aef1433",
+          "type": "REAL"
+        },
+        "accuracy_growth": {
+          "hash": "c47fb0f0b361142b83ef8261899bdd0e5eaea78cb28a4d597b5c8b82859959c9",
+          "type": "REAL"
+        }
+      }
+    },
+    "unit_role_data": {
+      "table": "v1_5450732323631cfee4361941f96a658a025f582fdb5ab97066a36c09b6887522",
+      "columns": {
+        "unit_id": {
+          "hash": "bb1f7e49ae3d22ca3e81ceb2e104519ee438c8958cae1b0e6733178c64fa4609",
+          "type": "INTEGER"
+        },
+        "unit_role_id": {
+          "hash": "5b3442bc5f6f8c98dd5568fe8c6f725678f8665daff52641b14b7521ff64116f",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "unit_skill_data": {
+      "table": "v1_4565ab78a142f1a3c7b27bf112cc31549d1cd877c67a6adb1f93013c5868425a",
+      "columns": {
+        "unit_id": {
+          "hash": "8051b9764eccf0ac471456aaffee939bd0e2f337524af1a5fc27d1e211c4fe2a",
+          "type": "INTEGER"
+        },
+        "union_burst": {
+          "hash": "aa1d58fae29bd2a62f26f46985e4071dda9c6f8e2509b19d552f89f73ca5dbf3",
+          "type": "INTEGER"
+        },
+        "main_skill_1": {
+          "hash": "75a6311e662c6e4c9904c927d321e3922d53392dfe70a03ce14959baad7fd7ce",
+          "type": "INTEGER"
+        },
+        "main_skill_2": {
+          "hash": "9aeb7f803dcc36d5f84156925d4c0e65ddabb49cfff077be694c618b67364bad",
+          "type": "INTEGER"
+        },
+        "main_skill_3": {
+          "hash": "3705bb71246147ab3cb0ae1f44ddb5683574fc3257570ae1f9a847fcbf7eac99",
+          "type": "INTEGER"
+        },
+        "main_skill_4": {
+          "hash": "da2a1117b96da2bcfc02249e26a30f7a18a12762f74f1cd6ac4585a634237621",
+          "type": "INTEGER"
+        },
+        "main_skill_5": {
+          "hash": "222f4c43af2d2206cc9db8c3794dc8f416fcc9fa7de43875866edc10de94293d",
+          "type": "INTEGER"
+        },
+        "main_skill_6": {
+          "hash": "fe7798d5b342b599054d5dd0b6e31144b7d7b6a74ef37f477acc3d841c305ec6",
+          "type": "INTEGER"
+        },
+        "main_skill_7": {
+          "hash": "81c44833b1e9e0083c1abdd08df37f2de30442aac8e29f96e929fa78b21a6b11",
+          "type": "INTEGER"
+        },
+        "main_skill_8": {
+          "hash": "a1019e52a6b4e21c65c91f6e3b2f2aad49ee778414b4e41b8ecbd9b5ee07cbea",
+          "type": "INTEGER"
+        },
+        "main_skill_9": {
+          "hash": "6c054340814767e84961e83b06b5bffe0419bed2135364731e2d627249e0ee86",
+          "type": "INTEGER"
+        },
+        "main_skill_10": {
+          "hash": "5185b26aefb126b1a8895831a50a3311834de6111a35a48d5aa4e0e10b966adf",
+          "type": "INTEGER"
+        },
+        "ex_skill_1": {
+          "hash": "1a2c83e9cc8e38d56711bfb06cb5c33e3c2295bdda8115421029919f25806c95",
+          "type": "INTEGER"
+        },
+        "ex_skill_evolution_1": {
+          "hash": "abc368660ddbe96c50e8e07434380a5a6273007b0efab9465b318872c89a4495",
+          "type": "INTEGER"
+        },
+        "ex_skill_2": {
+          "hash": "77ccdbc19ad4ed897713f844abbec06aadfb1d16c9b4e56ee7fc2dcbe7610aca",
+          "type": "INTEGER"
+        },
+        "ex_skill_evolution_2": {
+          "hash": "25b37d84852cec9d4f2013f01744b8deef75967b3820db899ed66ca2d9cdbc3d",
+          "type": "INTEGER"
+        },
+        "ex_skill_3": {
+          "hash": "d18e46adefd13fb45f9af17b0f4fdfd99feef81ac56b6dc08b89fd259fa9d37d",
+          "type": "INTEGER"
+        },
+        "ex_skill_evolution_3": {
+          "hash": "66472366fcd26ba50818cb28a00073ad795b2e6416e4ea08f2d631693ca0fec3",
+          "type": "INTEGER"
+        },
+        "ex_skill_4": {
+          "hash": "c43b121fdadd46e9f055ce54e6092a22e65314359fa4ea612566c1939097a1f1",
+          "type": "INTEGER"
+        },
+        "ex_skill_evolution_4": {
+          "hash": "5a84b05ef10530bdaa16f2b77c648c3e3edbe50f12fc416c1b2a24cf0ae770f7",
+          "type": "INTEGER"
+        },
+        "ex_skill_5": {
+          "hash": "94964ae7216d878301a138bc92e1aa8b6e02a27272bfbd752e62fb2921fb52be",
+          "type": "INTEGER"
+        },
+        "ex_skill_evolution_5": {
+          "hash": "db2ed42813c3f8372c54b1578d22fdd657b9853451438fdfb8e098300f495713",
+          "type": "INTEGER"
+        },
+        "sp_union_burst": {
+          "hash": "07eb9b6f85c9feae326dcfae22273084241c9eae850a88e17959cb2c09e58bd8",
+          "type": "INTEGER"
+        },
+        "sp_skill_1": {
+          "hash": "12723835258b665d2360a98298b270294b4f0795fbce2db0734b7a35e99d3ec5",
+          "type": "INTEGER"
+        },
+        "sp_skill_2": {
+          "hash": "5fc782680cdd86d3b8b7c23c5860da7828a4478e4bd391fca83cc22034dd238a",
+          "type": "INTEGER"
+        },
+        "sp_skill_3": {
+          "hash": "ed14c59a770f5499637078e6ae9581332dd5c4de99e58d129dd5310091ca2809",
+          "type": "INTEGER"
+        },
+        "sp_skill_4": {
+          "hash": "780a5f1cbfd56ff4dbe42e95106b7edbcb2efc471b5543e9ab0e33d954625542",
+          "type": "INTEGER"
+        },
+        "sp_skill_5": {
+          "hash": "acff9574c6cf8fcd2ba2aa6456ab4ffedb25bad46a9a87b28ccbe66c70c2c95c",
+          "type": "INTEGER"
+        },
+        "union_burst_evolution": {
+          "hash": "91421e3fbf414e363b210ae88f5fda660a82fb80df30924d7a51542f6734566d",
+          "type": "INTEGER"
+        },
+        "main_skill_evolution_1": {
+          "hash": "209048dde4e0c5549ca2f5c8fb6ede39a8498bfbe54461d4494b1b523f820502",
+          "type": "INTEGER"
+        },
+        "main_skill_evolution_2": {
+          "hash": "8f5631ac9205df75a694dbdbe6d14de3323b03b6051ba8cff2b90f5591374a72",
+          "type": "INTEGER"
+        },
+        "sp_skill_evolution_1": {
+          "hash": "36e68789b2a243f00a28ce424658c895f77f5d10d3a68b3a44488abe4c535b4a",
+          "type": "INTEGER"
+        },
+        "sp_skill_evolution_2": {
+          "hash": "4deffdbf210d2bb63db825307d637c092f9cf8a20e372f3f8595328b6cbed0a1",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "unit_talent": {
+      "table": "v1_b4484ae051dfeaf5ee725b5fb7ccfa51e8bc8086a91e2a86dd9324e5c6684e07",
+      "columns": {
+        "setting_id": {
+          "hash": "d115fc201bda45d60bef83e564bc2cc632a4edc63ad99c3db73366e799da31fe",
+          "type": "INTEGER"
+        },
+        "unit_id": {
+          "hash": "33b396dd91c2ae3deee6467a273ef548ccd68cd1f84855185fc98c405051ed09",
+          "type": "INTEGER"
+        },
+        "talent_id": {
+          "hash": "15e1242e060511b0d5f1ce70a8bcf775bd75cdd47e1e28e400b5d5c9a09950ab",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "unit_unique_equipment": {
+      "table": "v1_fdc7eb8b92de6b510a277ab61e0d915d8e78a841403ae842fb3595c99dc4babc",
+      "columns": {
+        "unit_id": {
+          "hash": "b904177cadc54739734040e5a8c845ed49cd469a37f5716edd3aa2f1b08aa7b5",
+          "type": "INTEGER"
+        },
+        "equip_slot": {
+          "hash": "d1d1750253e34e5a75b68faad6b166d81cec29d115b5d8cb5b142ceddadbe908",
+          "type": "INTEGER"
+        },
+        "equip_id": {
+          "hash": "83a08d9d68b15f6fe15e09380d2e991bcd74945f7ceb2e7c26302ff45ff7db94",
+          "type": "INTEGER"
+        }
+      }
+    },
+    "unlock_unit_condition": {
+      "table": "v1_bd911f3906c675d5599ff3c4400920b4042c0b90151beda266976bae5f14a7c7",
+      "columns": {
+        "unit_id": {
+          "hash": "6d19e70364fcb8879555d8c0385f81074d1788414d4b0bf8cf2cd27e5d5583c8",
+          "type": "INTEGER"
+        },
+        "unit_name": {
+          "hash": "299dc05c5394b7a10838b3074c609e34b4c5695d9b37e4a080b80235989eb469",
+          "type": "TEXT"
+        },
+        "class_id": {
+          "hash": "ace672450ca678c8e1f28ce7edea71de7601df2130c494630a2d6a567ce2cc00",
+          "type": "INTEGER"
+        },
+        "pre_unit_id": {
+          "hash": "4cc09ebd4bcbdba254cbb9d92a37dd4fce185e41f4f461b9275c2d5330d5c7e1",
+          "type": "INTEGER"
+        },
+        "condition_type_1": {
+          "hash": "819552bc179bdb8c89b81f5738d655db1390335f5823156a61846ce7902a1469",
+          "type": "INTEGER"
+        },
+        "condition_type_detail_1": {
+          "hash": "cccb178fc30f170836c0505d11bc47ac06a7efccb1a0e3ee8f4c539d8e751d68",
+          "type": "INTEGER"
+        },
+        "condition_id_1": {
+          "hash": "b73a2002da95c4952e1e21c6c72e39344eb5979ba5222aabb3a2bc6bbef522da",
+          "type": "INTEGER"
+        },
+        "count_1": {
+          "hash": "0bb2e291af3e4598221a7572afaf2d4bd87b3ce721efe7b5845ad2f53e40407a",
+          "type": "INTEGER"
+        },
+        "condition_type_2": {
+          "hash": "cb635304016747d2592aa97d5f4f1bf0b317b7653355f279d5743e74b2209e57",
+          "type": "INTEGER"
+        },
+        "condition_type_detail_2": {
+          "hash": "811ac2f3dde1f123032ee127ebc6cd8ef483e12f92e7d0c05c88ac86407320a0",
+          "type": "INTEGER"
+        },
+        "condition_id_2": {
+          "hash": "d37758b73b71145d16fb113efae5b1df5335d4e8fc35a0d4b05f23af3c3684f0",
+          "type": "INTEGER"
+        },
+        "count_2": {
+          "hash": "ab77385f1dbc17295326afca86a901b96cd43bfda3297c36bef2a34034cc09f5",
+          "type": "INTEGER"
+        },
+        "condition_type_3": {
+          "hash": "904b9fe803e70fcf5e0e6cd9c8e07f4dd56056fe4e082996623e3335bdfd44af",
+          "type": "INTEGER"
+        },
+        "condition_type_detail_3": {
+          "hash": "17116a800b95b06c21afd0a9a2fa2b18ecb9a386ee8ce54cca5ec6d1503031f2",
+          "type": "INTEGER"
+        },
+        "condition_id_3": {
+          "hash": "40b47620ad74a8a4c0831d4e785646d8634751e1d1aa019bbdbffb9efaf8724a",
+          "type": "INTEGER"
+        },
+        "count_3": {
+          "hash": "478ead81e05678b99bd2bce4894ad406a1ac964ee2df55802bf1d04d30c2e2ed",
+          "type": "INTEGER"
+        },
+        "condition_type_4": {
+          "hash": "26bcb0d8ca87db422c719d056c080b9e038dfa3539ded0c99d7be2d47a7fb78c",
+          "type": "INTEGER"
+        },
+        "condition_type_detail_4": {
+          "hash": "0d0c56ebffa942520df9aad915f807498f7d8838de3595017c8858fc927feed4",
+          "type": "INTEGER"
+        },
+        "condition_id_4": {
+          "hash": "c61463f944b477e432d0a3f916d53428676cda31d608a4900a6f52395f9988c3",
+          "type": "INTEGER"
+        },
+        "count_4": {
+          "hash": "abbbd7d7fcf28d4b10613e8d08837d8527952ce8430d24caf1fd441da83c0a8a",
+          "type": "INTEGER"
+        },
+        "condition_type_5": {
+          "hash": "aee024ae34134bb1fc5a093c408cd4eeb1220a01fee414d234fc771135f79082",
+          "type": "INTEGER"
+        },
+        "condition_type_detail_5": {
+          "hash": "44cf5f3d9b4c2ed99242e0f0bcb7929c742ae72301bafcf76e91e090dd416cc6",
+          "type": "INTEGER"
+        },
+        "condition_id_5": {
+          "hash": "36262cc251c42bdabeb0339f2d4a273bfc03c435b386c31ec4caea9c0cea2ac3",
+          "type": "INTEGER"
+        },
+        "count_5": {
+          "hash": "4d535516d1b247d172cc8984d4528aa23ecd210ab666ccb401e27f9184fb9d33",
+          "type": "INTEGER"
+        },
+        "release_effect_type": {
+          "hash": "c69377d4b673636d0ed93f8cfb0f7ca338ea8bae5bb25f6353051c24ac8bc855",
+          "type": "INTEGER"
+        }
+      }
+    }
+  }
+}

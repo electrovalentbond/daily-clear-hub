@@ -34,6 +34,21 @@ class TestNetworkRetry(unittest.TestCase):
     def advance(self, seconds):
         self.elapsed += seconds
 
+    def test_tavern_greeting_needs_both_headers_and_the_dialogue(self):
+        ui = self.common.BattleUI(Mock())
+        scene = self.blank.copy()
+        scene[365:452, 590:1040] = (250, 243, 218)
+        scene[333:361, 582:756] = (146, 49, 89)
+        for name, x, y in (("tavern_scene_title", 108, 22),
+                           ("tavern_scene_operations", 1113, 179)):
+            self.assertIsNone(ui._overlay_button(scene))
+            asset = self.common.template(name)
+            h, w = asset.shape[:2]
+            scene[y:y+h, x:x+w] = asset // 2
+        self.assertEqual(ui._overlay_button(scene), (911, 421, 85, 24))
+        scene[333:361, 582:756] = 0
+        self.assertIsNone(ui._overlay_button(scene))
+
     def test_interception_reconnect_overlays_require_matching_controls(self):
         ui = self.common.BattleUI(Mock())
         scene = self.blank.copy()

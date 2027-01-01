@@ -1,4 +1,6 @@
-"""Handle the Bilibili splash before pcr-script checks for account forms."""
+"""Compatibility for CN master data and the Bilibili startup splash."""
+
+from pathlib import Path
 
 import cv2 as cv
 import numpy as np
@@ -25,8 +27,15 @@ def bilibili_splash(screenshot):
 
 
 def install_startup_compatibility():
+    import pcrscript.masterdata as masterdata
     from pcrscript.tasks.task_home import TaskPageNavigation
 
+    # CN 202612311512 rotated identifiers. Keep upstream's schema fingerprint,
+    # column type validation and atomic cache replacement intact.
+    # Leave later upstream mappings in charge once they replace the old IDs.
+    old_abyss = "v1_ce1ee85de1212a3b703dee0a7e3a36d42ed97ef21e5ad915d4016378ae9d5c48"
+    if masterdata.schema().get("abyss_schedule", {}).get("table") == old_abyss:
+        masterdata.SCHEMA = Path(__file__).with_name("pcr_masterdata_schema.json")
     original = TaskPageNavigation.do
 
     def navigate(action, screenshot, robot):

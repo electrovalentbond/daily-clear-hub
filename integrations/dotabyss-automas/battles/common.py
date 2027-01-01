@@ -363,6 +363,13 @@ class BattleUI:
         return WAIT_FOR_POPUP
 
     def _overlay_button(self, frame):
+        # The tavern campaign greeting dims both headers. Advance only on
+        # the pale speech panel, away from the start and replay buttons.
+        if (np.mean(cv2.inRange(frame[365:452, 590:1040], (235, 225, 200), (255, 255, 235)) > 0) > .72
+                and np.mean(cv2.inRange(frame[333:361, 582:756], (130, 35, 75), (165, 65, 110)) > 0) > .55
+                and self.find("tavern_scene_title", frame, region=(101, 14, 74, 48))
+                and self.find("tavern_scene_operations", frame, region=(1095, 171, 131, 46))):
+            return (911, 421, 85, 24)
         # After reconnecting, acknowledge only the centred Error Code: 16.
         # Leave the interrupted action to verify its own settlement.
         if (self.find_bright("common_error_title", frame, region=(581, 21, 118, 50))

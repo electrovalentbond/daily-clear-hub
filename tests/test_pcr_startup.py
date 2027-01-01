@@ -18,8 +18,14 @@ class PcrStartupTest(unittest.TestCase):
         original = Mock()
         navigation = type("TaskPageNavigation", (), {"do": original})
         module = SimpleNamespace(TaskPageNavigation=navigation)
-        with patch.dict(sys.modules, {"pcrscript.tasks.task_home": module}):
+        data = SimpleNamespace(schema=lambda: {"abyss_schedule": {
+            "table": "v1_ce1ee85de1212a3b703dee0a7e3a36d42ed97ef21e5ad915d4016378ae9d5c48",
+        }})
+        with patch.dict(sys.modules, {"pcrscript.tasks.task_home": module,
+                                      "pcrscript": SimpleNamespace(masterdata=data),
+                                      "pcrscript.masterdata": data}):
             install_startup_compatibility()
+        self.assertTrue(data.SCHEMA.is_file())
         task, robot = navigation(), object()
         self.assertTrue(bilibili_splash(self.splash))
         task.do(self.splash, robot)

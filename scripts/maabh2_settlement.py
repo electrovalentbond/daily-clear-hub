@@ -71,8 +71,26 @@ def _click_confirm(next_nodes: list[str], message: str) -> dict:
     }
 
 
+# Battle can reopen the gift event directly, or reach it on any fallback
+# card. Match the arrow itself so the upstream Click and direction stay intact.
+_EVENT_BACK = {
+    "type": "Or",
+    "param": {"any_of": [
+        {"recognition": "TemplateMatch", "template": ["huodongfanhui"],
+         "threshold": 0.85, "order_by": "Score", "green_mask": True},
+        {"recognition": "And", "box_index": 2, "all_of": [
+            _ocr("好感度", [1050, 160, 165, 95]),
+            _ocr("我的赠予", [925, 310, 225, 80]),
+            {"recognition": "ColorMatch", "method": 4, "lower": [40, 48, 55],
+             "upper": [90, 100, 115], "roi": [46, 29, 65, 45], "count": 350},
+        ]},
+    ]},
+}
+
 SETTLEMENT_OVERRIDES = {
     DAILY_BATTLE_ENTRY: {
+        "关卡选择链_备用_点活动返回": {"recognition": _EVENT_BACK},
+        **{f"关卡选择链_备用_返回{i}": {"recognition": _EVENT_BACK} for i in range(1, 5)},
         # All four direction options route the last fallback card to 结束.
         # One Back can still leave the chapter selector in front of the menu.
         "结束": _settlement_closed([_AT_HOME, _BATTLE_HOME, _ACTIVITY_BACK]),
@@ -117,6 +135,7 @@ SETTLEMENT_OVERRIDES = {
             "日常_判断战斗主界面", _ACTIVITY_BACK, _BATTLE_HOME,
         ]),
         _ACTIVITY_BACK: {
+            "recognition": _EVENT_BACK,
             "next": [_ACTIVITY_NAVIGATION],
             "on_error": [_AT_HOME],
         },
