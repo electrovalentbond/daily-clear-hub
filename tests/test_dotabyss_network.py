@@ -73,6 +73,26 @@ class TestNetworkRetry(unittest.TestCase):
         self.assertEqual(ui._overlay_button(scene)[:2], (900, 199))
         self.assertIsNone(ui._overlay_button(scene // 3))
 
+    def test_loading_error_30_requires_live_ok_and_rechecks_home(self):
+        device = Mock()
+        ui = self.common.BattleUI(device)
+        scene = self.blank.copy()
+        for name, x, y in (("common_error_title", 597, 31),
+                           ("common_error_30", 700, 357),
+                           ("common_sound_ok", 547, 626)):
+            asset = self.common.template(name)
+            h, w = asset.shape[:2]
+            scene[y:y+h, x:x+w] = asset
+        for top, bottom in ((31, 62), (357, 386), (626, 677)):
+            dimmed = scene.copy()
+            dimmed[top:bottom] //= 2
+            self.assertIsNone(ui._recovery_button(dimmed))
+        device.screenshot.side_effect = [scene] * 4 + [self.blank] * 4
+        with patch.object(ui, "home_visible", side_effect=lambda frame: frame is self.blank):
+            ui.home()
+        device.click.assert_called_once_with(641, 651)
+        self.assertFalse(ui.submitted)
+
     def test_connection_200_acknowledged_without_submitting(self):
         device = Mock()
         ui = self.common.BattleUI(device)

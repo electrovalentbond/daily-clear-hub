@@ -195,6 +195,10 @@ class BattleUI:
             button = self.find("common_sound_ok", scene, region=(530, 610, 220, 82))
         else:
             return None
+        return self._active_gold_button(scene, button)
+
+    @staticmethod
+    def _active_gold_button(scene, button):
         if button:
             x, y, w, h = button
             blue, green, red = cv2.split(scene[y:y + h, x:x + w])
@@ -370,11 +374,13 @@ class BattleUI:
                 and self.find("tavern_scene_title", frame, region=(101, 14, 74, 48))
                 and self.find("tavern_scene_operations", frame, region=(1095, 171, 131, 46))):
             return (911, 421, 85, 24)
-        # After reconnecting, acknowledge only the centred Error Code: 16.
+        # After reconnecting, acknowledge only the observed centred codes.
         # Leave the interrupted action to verify its own settlement.
         if (self.find_bright("common_error_title", frame, region=(581, 21, 118, 50))
-                and self.find_bright("common_error_16", frame, region=(695, 350, 56, 43), threshold=.97)):
-            return self.find("common_sound_ok", frame, region=(530, 610, 220, 82))
+                and any(self.find_bright(name, frame, region=(695, 350, 56, 43), threshold=.97)
+                        for name in ("common_error_16", "common_error_30"))):
+            button = self.find("common_sound_ok", frame, region=(530, 610, 220, 82))
+            return self._active_gold_button(frame, button)
         # A special interception victory can leave a narrow level-up notice.
         if (self.find_bright("common_confirm", frame, region=(593, 194, 94, 47))
                 and self.find("interception_title", frame, region=(100, 13, 149, 44))):
