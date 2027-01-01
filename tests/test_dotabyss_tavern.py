@@ -34,6 +34,19 @@ class TestTavernFlow(unittest.TestCase):
         self.board = tavern_board
         self.Board = tavern_board.Board
 
+    def test_twenty_percent_floor_card_is_read_and_preferred_to_single_targets(self):
+        b = self.board
+        frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)
+        frame[570:620, 590:690] = (130, 130, 40)
+        for i, glyph in enumerate("+20%"):
+            x = 605 + 17 * i
+            frame[580:596, x:x + 12][b._percent_glyphs()[glyph] > .5] = (0, 220, 0)
+        with patch.object(b, "_card_floor", return_value=1):
+            card = b._read_card(frame, 642, False)
+        self.assertEqual((card.category, card.percent, card.targets), ("drink", 20, {6, 7, 8}))
+        single = b.Card("drink", 80, (0, 0, 1, 1))
+        self.assertEqual(self.policy.choose_card(1, (single, card, single), (frozenset(),) * 9), 1)
+
     def test_narrow_proposals_survive_flip_but_not_stray_pink_lines(self):
         board = self.board
         frame = self.np.zeros((720, 1280, 3), dtype=self.np.uint8)

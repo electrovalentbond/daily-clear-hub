@@ -42,6 +42,24 @@ class ExchangeReceiptTests(unittest.TestCase):
         self.assertTrue(recover_exchange_receipt(task, receipt))
         self.assertEqual(task.ui.click.call_args_list, [call(RECEIPT_NEXT), call(close)])
 
+    def test_exchange_summary_can_follow_reward_list_once(self):
+        task = SimpleNamespace(ui=Mock(), log=Mock())
+        close = ("关闭", 480, 465)
+        confirm = ("确认", 478, 370)
+        summary = Screen(("一键交换完毕", 480, 146), confirm)
+        self.assertEqual(exchange_navigation_exit(summary), confirm)
+        self.assertIsNone(exchange_navigation_exit(Screen(*summary.items, ("取消", 350, 370))))
+
+        def wait(ready, description, *, timeout, handle):
+            handle(Screen(("获得报酬一览", 480, 53), close))
+            handle(summary)
+            handle(summary)
+            self.assertTrue(ready(BALANCE))
+
+        task.ui.wait.side_effect = wait
+        self.assertTrue(recover_exchange_receipt(task, Screen(RECEIPT_TITLE, RECEIPT_NEXT)))
+        self.assertEqual(task.ui.click.call_args_list, [call(RECEIPT_NEXT), call(close), call(confirm)])
+
     def test_unrelated_button_or_off_position_is_not_clicked(self):
         task = SimpleNamespace(ui=Mock(), log=Mock())
         for screen in (Screen(RECEIPT_NEXT), Screen(RECEIPT_TITLE, ("前往获得一览", 480, 100))):

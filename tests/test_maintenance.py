@@ -490,6 +490,7 @@ class MaintenanceTest(unittest.TestCase):
         for tag, allowed in [("v1.2.2", True), ("v1.2.0", False)]:
             with (
                 patch.object(maintenance, "discover", return_value=[target]),
+                patch.object(maintenance, "default_proxy", return_value=""),
                 patch.object(maintenance, "ensure_profiles_idle"),
                 patch.object(maintenance, "apply_hub", return_value=tag) as install,
                 patch.object(maintenance, "curl", return_value=json.dumps(release("nikke", tag)).encode()),

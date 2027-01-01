@@ -33,7 +33,7 @@ class Card:
     def targets(self):
         if self.percent == 5:
             return frozenset(range(len(ROOMS)))
-        if self.percent == 10 and self.floor in (1, 2, 3):
+        if self.percent in (10, 20) and self.floor in (1, 2, 3):
             start = (len(ROOM_ROWS) - self.floor) * len(ROOM_COLUMNS)
             return frozenset(range(start, start + len(ROOM_COLUMNS)))
         return None
@@ -159,7 +159,7 @@ def decide_button(ui, frame):
 @lru_cache(maxsize=1)
 def _percent_glyphs():
     atlas = template("tavern_board_percent_digits")[:, :, 0].astype(np.float32) / 255
-    return dict(zip("+%0158", np.hsplit(atlas, 6)))
+    return dict(zip("+%01582", np.hsplit(atlas, 7)))
 
 
 def _glyph_distance(mask, glyph):
@@ -217,7 +217,7 @@ def _read_card(frame, center, skill_phase):
     if _glyph_distance(symbol_masks[0], "+") > .21 or _glyph_distance(symbol_masks[-1], "%") > .30:
         return None
 
-    values = ("5",) if len(glyphs) == 3 else ("10", "80")
+    values = ("5",) if len(glyphs) == 3 else ("10", "20", "80")
     matches = []
     for value in values:
         distances = tuple(_glyph_distance(symbol, digit) for symbol, digit in zip(symbol_masks[1:-1], value))
@@ -232,7 +232,7 @@ def _read_card(frame, center, skill_phase):
     if category is None:
         return None
     box = (center - 24, 629 if skill_phase else 618, 48, 55)
-    return Card(category, int(number), box, _card_floor(frame, center) if number == "10" else None)
+    return Card(category, int(number), box, _card_floor(frame, center) if number in ("10", "20") else None)
 
 
 def _card_floor(frame, center):

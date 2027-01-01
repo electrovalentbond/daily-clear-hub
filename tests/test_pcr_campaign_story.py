@@ -99,6 +99,11 @@ class CampaignStoryTest(unittest.TestCase):
         self.robot.frames = frames
         return self.task.stories()
 
+    def test_entry_closes_item_receipt(self):
+        receipt = Screen(("获得道具", 480, 42), ("收取了以下道具。", 480, 81), ("关闭", 478, 479))
+        self.assertTrue(self.task.entry_dialog(receipt))
+        self.task.ui.click.assert_called_once_with(receipt.items[-1])
+
     def test_story_sweep_repairs_only_an_enabled_truncated_selector_button(self):
         for title, enabled in (("关卡一览", True), ("关卡一览", False), ("扫荡结果", True)):
             with self.subTest(title=title, enabled=enabled):

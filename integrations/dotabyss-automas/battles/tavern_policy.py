@@ -14,9 +14,9 @@ STAFF = tuple(range(9))
     LEFT_MIDDLE, CENTER_MIDDLE, RIGHT_MIDDLE,
     LEFT_BOTTOM, CENTER_BOTTOM, RIGHT_BOTTOM,
 ) = STAFF
-CARD_PRIORITY = {5: 2, 10: 1, 80: 0}
-FULL_BUFF_CARD_PRIORITY = {80: 2, 5: 1, 10: 0}
-CARD_TARGET_COUNTS = {5: 9, 10: 3, 80: 1}
+CARD_PRIORITY = {5: 2, 10: 1, 20: 1, 80: 0}
+FULL_BUFF_CARD_PRIORITY = {80: 2, 5: 1, 10: 0, 20: 0}
+CARD_TARGET_COUNTS = {5: 9, 10: 3, 20: 3, 80: 1}
 MAX_RESTARTS = 3
 
 # These positions and effects come from the actual staff proposal panels.

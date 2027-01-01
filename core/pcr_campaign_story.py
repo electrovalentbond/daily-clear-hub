@@ -78,6 +78,11 @@ class AutoMasCampaignClean(CampaignClean):
         self._reset_movie()
 
     def entry_dialog(self, screen):
+        if (screen.find("获得道具", (300, 0, 700, 70), exact=True)
+                and screen.find("收取了以下道具。?", (250, 55, 730, 105), exact=True)
+                and (close := screen.find("关闭", (350, 440, 615, 515), exact=True))):
+            self.ui.click(close)
+            return True
         return recover_exchange_receipt(self, screen) or super().entry_dialog(screen)
 
     def sweep(self, hard=True):

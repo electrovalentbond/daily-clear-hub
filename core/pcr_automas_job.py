@@ -105,6 +105,10 @@ def main(argv: list[str] | None = None) -> None:
             # This process runs a single task from the pinned pcr-script.
             # Keep its submission, resource checks and completion verification.
             task_class.restore_counter = restore_schedule_counter
+        elif task == "shop_buy":
+            from core.pcr_shop import install_shop_compatibility
+
+            install_shop_compatibility(task_class)
         elif task == "campaign_clean":
             from core.pcr_campaign_story import install_campaign_compatibility
             from core.pcr_revival_campaign import install_revival_campaign
